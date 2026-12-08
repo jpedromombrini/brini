@@ -1,0 +1,10 @@
+id: brini
+name: Brini
+version: 0.1.0
+contract_version: 1.0.0
+languages:
+  definitions: en
+  interaction: pt-BR
+defaults:
+  governance_profile: controlled
+  workflow: feature

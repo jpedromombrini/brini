@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:uuid:2bf02351-03ed-46fb-98fa-8de6029146d4",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "2.0.0"
+    },
+    "demand_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+    },
+    "project_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+    },
+    "objective": {
+      "type": "string",
+      "minLength": 1
+    },
+    "workflow_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+    },
+    "library_revision": {
+      "type": "string",
+      "minLength": 1
+    },
+    "delegation_limits": {
+      "type": "object",
+      "properties": {
+        "max_simultaneous_agent_executions": {
+          "const": 1
+        },
+        "max_delegation_depth": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "max_delegations_per_demand": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "justification_required": {
+          "const": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "budget": {
+      "type": "object",
+      "properties": {
+        "requirement": {
+          "enum": [
+            "advisory",
+            "mandatory"
+          ]
+        },
+        "limits": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "properties": {
+              "metric": {
+                "type": "string",
+                "minLength": 1
+              },
+              "maximum": {
+                "type": "number",
+                "minimum": 0
+              },
+              "unit": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "metric",
+              "maximum",
+              "unit"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "enforcement_evidence_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "enforcement_capability": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "requirement",
+        "limits"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "requirement": {
+                "const": "mandatory"
+              }
+            },
+            "required": [
+              "requirement"
+            ]
+          },
+          "then": {
+            "required": [
+              "enforcement_evidence_ref",
+              "enforcement_capability"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "demand_id",
+    "project_id",
+    "objective",
+    "workflow_id",
+    "library_revision"
+  ],
+  "additionalProperties": false
+}

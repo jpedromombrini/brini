@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:uuid:689eba83-3bb1-4113-92e3-4c25f71b12d5",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "2.0.0"
+    },
+    "event_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+    },
+    "operation_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+    },
+    "demand_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "previous_revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "event_type": {
+      "enum": [
+        "demand_created",
+        "demand_status_transition",
+        "correction_cycle_incremented",
+        "execution_attempt_recorded",
+        "delegation_recorded",
+        "approval_reference_recorded",
+        "external_operation_state_changed"
+      ]
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "demand_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "from_status": {
+          "enum": [
+            "created",
+            "discovery",
+            "planning",
+            "awaiting_approval",
+            "in_progress",
+            "in_review",
+            "changes_requested",
+            "awaiting_acceptance",
+            "completed",
+            "blocked",
+            "cancelled"
+          ]
+        },
+        "to_status": {
+          "enum": [
+            "created",
+            "discovery",
+            "planning",
+            "awaiting_approval",
+            "in_progress",
+            "in_review",
+            "changes_requested",
+            "awaiting_acceptance",
+            "completed",
+            "blocked",
+            "cancelled"
+          ]
+        },
+        "correction_cycles": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "task_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+        },
+        "execution_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+        },
+        "attempt_number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "delegation_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+        },
+        "parent_execution_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2
+        },
+        "justification": {
+          "type": "string",
+          "minLength": 1
+        },
+        "approval_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+        },
+        "artifact_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "repository_revision": {
+          "type": "string",
+          "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
+        },
+        "authority_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "external_operation_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+        },
+        "external_operation_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outcome": {
+          "enum": [
+            "pending",
+            "uncertain",
+            "reconciled"
+          ]
+        }
+      },
+      "minProperties": 1,
+      "additionalProperties": false
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "schema_version",
+    "event_id",
+    "operation_id",
+    "demand_id",
+    "revision",
+    "previous_revision",
+    "event_type",
+    "payload",
+    "created_at"
+  ],
+  "additionalProperties": false
+}

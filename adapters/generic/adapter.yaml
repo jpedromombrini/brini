@@ -1,0 +1,14 @@
+id: generic
+version: 0.1.0
+execution_modes:
+- manual
+operations:
+- render
+- collect
+capabilities:
+  filesystem.read:
+    support: conditional
+    enforcement: external
+  filesystem.write:
+    support: conditional
+    enforcement: external

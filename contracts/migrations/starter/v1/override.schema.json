@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bach.example/contracts/v1/override.schema.json",
+  "type": "object",
+  "properties": {
+    "agent": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+    },
+    "skills": {
+      "type": "object",
+      "properties": {
+        "add": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+          },
+          "uniqueItems": true
+        },
+        "remove": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "add",
+        "remove"
+      ],
+      "additionalProperties": false
+    },
+    "instructions_append": {
+      "type": "string"
+    },
+    "deny": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "agent",
+    "skills",
+    "instructions_append",
+    "deny"
+  ],
+  "additionalProperties": false
+}

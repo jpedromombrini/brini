@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:uuid:8e1aa7fd-94e8-4ae3-949e-95af00e2cdde",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "stack": {
+      "type": "object"
+    },
+    "skills": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+      },
+      "uniqueItems": true
+    },
+    "governance_profile": {
+      "enum": [
+        "controlled",
+        "collaborative",
+        "autonomous"
+      ]
+    },
+    "context_files": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Relative path; semantic validation must reject traversal, absolute paths and escaping symlinks."
+      },
+      "uniqueItems": true
+    },
+    "allowed_adapters": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+      },
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "stack",
+    "skills",
+    "governance_profile",
+    "context_files",
+    "allowed_adapters"
+  ],
+  "additionalProperties": false
+}

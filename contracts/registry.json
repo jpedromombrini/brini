@@ -1,0 +1,323 @@
+{
+  "registry_format_version": "1.0.0",
+  "contracts": [
+    {
+      "name": "adapter",
+      "version": "1.0.0",
+      "schema_id": "urn:uuid:94e5557e-d6f6-403c-8235-f99b1a00f2f1",
+      "schema_file": "v1/adapter.schema.json",
+      "schema_sha256": "a975207ff8a5c7e756caab93ab2f78d9db7dd6ce29c7b67b11870b01d00aea1e"
+    },
+    {
+      "name": "agent",
+      "version": "1.0.0",
+      "schema_id": "urn:uuid:c3c0e676-32ab-4e25-b77c-2b0dbd992bb3",
+      "schema_file": "v1/agent.schema.json",
+      "schema_sha256": "d13b29c95ac827871e4ff560ac54d4b1e17bd7ecf1450ec5077d8e339ae0e135"
+    },
+    {
+      "name": "approval",
+      "version": "1.0.0",
+      "schema_id": "urn:uuid:7b4717ac-a18b-47bb-a96e-75f4cc6224b6",
+      "schema_file": "v1/approval.schema.json",
+      "schema_sha256": "8570247f15ef810bd4978944345fb386fa958a675ed6a7f519cc5c7c7900ee3d"
+    },
+    {
+      "name": "demand",
+      "version": "1.0.0",
+      "schema_id": "urn:uuid:8e635dae-8eb3-483d-93a2-0adac430386f",
+      "schema_file": "v1/demand.schema.json",
+      "schema_sha256": "e8a5eda8ffec86e07cc81021cd037d99bd2ba33afb0a2d26bad221a341d2d6a9"
+    },
+    {
+      "name": "demand",
+      "version": "2.0.0",
+      "schema_id": "urn:uuid:2bf02351-03ed-46fb-98fa-8de6029146d4",
+      "schema_file": "v2/demand.schema.json",
+      "schema_sha256": "49de74238e0f6111ebde2bc5c187c30f24b17b4dcea58af2dc302c8ab2e1d257"
+    },
+    {
+      "name": "demand",
+      "version": "3.0.0",
+      "schema_id": "urn:uuid:e8c5f2b8-b5bb-4974-9110-761690d2edb6",
+      "schema_file": "v3/demand.schema.json",
+      "schema_sha256": "29ceb4500227cf74fe60923fdf6ecc8b781ce08307d77da4d4c8d724abb795e4"
+    },
+    {
+      "name": "event",
+      "version": "1.0.0",
+      "schema_id": "urn:uuid:1f2cb297-7fc8-4e77-8713-a407328625d3",
+      "schema_file": "v1/event.schema.json",
+      "schema_sha256": "36dea9825680d6a790f64325891d25171994c1ddd2f5bafe47840de2558fc31e"
+    },
+    {
+      "name": "event",
+      "version": "2.0.0",
+      "schema_id": "urn:uuid:689eba83-3bb1-4113-92e3-4c25f71b12d5",
+      "schema_file": "v2/event.schema.json",
+      "schema_sha256": "2dea6e8ee30c66b2e961a82254fc30afb048653028f6e4a460573cd384638765"
+    },
+    {
+      "name": "event",
+      "version": "3.0.0",
+      "schema_id": "urn:uuid:a000cdd2-bddf-4364-9177-c485d8d30ea9",
+      "schema_file": "v3/event.schema.json",
+      "schema_sha256": "d346f0f98f3ad8b62cf97604d533122371dacd30b5315b6e27c672fb4bd06c87"
+    },
+    {
+      "name": "event",
+      "version": "4.0.0",
+      "schema_id": "urn:uuid:cb9ad1e8-69be-472d-9187-1c80ca1e8329",
+      "schema_file": "v4/event.schema.json",
+      "schema_sha256": "e5e20211102354c2c860b6d29b5649a27ad7d1ee78de503d4ee9c496a0a4c468"
+    },
+    {
+      "name": "execution",
+      "version": "1.0.0",
+      "schema_id": "urn:uuid:f1c757f2-6c3c-43ec-b698-010a369d617b",
+      "schema_file": "v1/execution.schema.json",
+      "schema_sha256": "d4485bfed55ef40dd5a44aecd519251f9ae4188ac671ccbe630711640bd1f35a"
+    },
+    {
+      "name": "execution",
+      "version": "2.0.0",
+      "schema_id": "urn:uuid:cedcf242-78b4-4bb6-a7bd-1ce57d10260e",
+      "schema_file": "v2/execution.schema.json",
+      "schema_sha256": "8505703a3550409ca38bf3ad208f8050d9dcaa949e05e5032badcd2c8173b2b4"
+    },
+    {
+      "name": "lock",
+      "version": "1.0.0",
+      "schema_id": "urn:uuid:18a8db10-2a5e-4e60-866d-5fcf770a6b21",
+      "schema_file": "v1/lock.schema.json",
+      "schema_sha256": "1350a7a6b25c385603eaaed0da4d286df5149c480a0873edb96e1017c85f9e3b"
+    },
+    {
+      "name": "override",
+      "version": "1.0.0",
+      "schema_id": "urn:uuid:752e1c69-5b1b-4e8d-b6e7-9e9bb274230e",
+      "schema_file": "v1/override.schema.json",
+      "schema_sha256": "95f1b05dd9f5938b06867b7f429fddd6db5aceb717c3b43d9548ca81ece33316"
+    },
+    {
+      "name": "project",
+      "version": "1.0.0",
+      "schema_id": "urn:uuid:8e1aa7fd-94e8-4ae3-949e-95af00e2cdde",
+      "schema_file": "v1/project.schema.json",
+      "schema_sha256": "87e797c8ed57c1655bc0a653f47dea11d48c609b7bf282fdde796c4198903b25"
+    },
+    {
+      "name": "result",
+      "version": "1.0.0",
+      "schema_id": "urn:uuid:ab7d5ef1-23a2-4c39-838a-5cc4e8862829",
+      "schema_file": "v1/result.schema.json",
+      "schema_sha256": "c8d57d6c5dfe81144e02b15063a73bfb7e342caaaf42d916a9320a22f1db8337"
+    },
+    {
+      "name": "result",
+      "version": "2.0.0",
+      "schema_id": "urn:uuid:9c48e986-2bda-485d-ac19-9880ea201d70",
+      "schema_file": "v2/result.schema.json",
+      "schema_sha256": "e389b1693758da350b037aa2452442bae0da72ab358b4dd85142e7594cb6dd1b"
+    },
+    {
+      "name": "skill",
+      "version": "1.0.0",
+      "schema_id": "urn:uuid:c573cd93-9b99-40e4-a19f-7796e9d9eede",
+      "schema_file": "v1/skill.schema.json",
+      "schema_sha256": "a5f4fe30e5f075d019d9769192c326a631f4b2116cff4933dfaa55f96189088f"
+    },
+    {
+      "name": "state",
+      "version": "1.0.0",
+      "schema_id": "urn:uuid:fe4c552e-5619-473a-9e53-fb9dfe0d80c0",
+      "schema_file": "v1/state.schema.json",
+      "schema_sha256": "731ceee447244b22f3254374ac37ee744fc48bc426bceaa43be040bc011d835e"
+    },
+    {
+      "name": "state",
+      "version": "2.0.0",
+      "schema_id": "urn:uuid:2ecf0d7e-8e53-4999-b3a6-0e69fb98e12f",
+      "schema_file": "v2/state.schema.json",
+      "schema_sha256": "6015c8a4048f4786d455452dff1157ffca1f4c1de90ec42b35a29f015d817643"
+    },
+    {
+      "name": "state",
+      "version": "3.0.0",
+      "schema_id": "urn:uuid:10e40c84-85ed-4373-89ae-36cc987dd86f",
+      "schema_file": "v3/state.schema.json",
+      "schema_sha256": "b19dd4790196891c2e3211bec8be89f208012b1262f4bc7f3ced69391121ce2a"
+    },
+    {
+      "name": "task",
+      "version": "1.0.0",
+      "schema_id": "urn:uuid:0f87bfec-213f-4570-a83d-181bbe29e5c6",
+      "schema_file": "v1/task.schema.json",
+      "schema_sha256": "cd2256e9f9bb992d7c4d33aa9702fc0e98d2ee17dc872938301995bbb717b83e"
+    },
+    {
+      "name": "task",
+      "version": "2.0.0",
+      "schema_id": "urn:uuid:fb7c9571-4689-4ce2-bea8-d58250f077b6",
+      "schema_file": "v2/task.schema.json",
+      "schema_sha256": "8a4c5a8012ff0e6d989a935df4c90cbe13069fab1166993b93e80456e74122ef"
+    },
+    {
+      "name": "workflow",
+      "version": "1.0.0",
+      "schema_id": "urn:uuid:90221569-bdda-42d0-b752-0f3bee9bf5ed",
+      "schema_file": "v1/workflow.schema.json",
+      "schema_sha256": "dd71d606536a6e98d8352b451790267e4da8114634d5db30049c2324922a9f98"
+    }
+  ],
+  "legacy_contracts": [
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/adapter.schema.json",
+      "name": "adapter",
+      "legacy_schema_version": null,
+      "legacy_sha256": "2e1496b04a76ba554fd47c22972c385fb00a5a483e3c5f869ca26f9a66762618",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:94e5557e-d6f6-403c-8235-f99b1a00f2f1",
+      "legacy_schema_file": "migrations/starter/v1/adapter.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/agent.schema.json",
+      "name": "agent",
+      "legacy_schema_version": null,
+      "legacy_sha256": "4f92cff10982980da7ccad268a764938e0b49bd33ddd5b468a01574e58896132",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:c3c0e676-32ab-4e25-b77c-2b0dbd992bb3",
+      "legacy_schema_file": "migrations/starter/v1/agent.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/approval.schema.json",
+      "name": "approval",
+      "legacy_schema_version": "1.0.0",
+      "legacy_sha256": "a08e56ccf4241f038d45db30b7f8993a0d8abc8694691d359a29fbdec77656ed",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:7b4717ac-a18b-47bb-a96e-75f4cc6224b6",
+      "legacy_schema_file": "migrations/starter/v1/approval.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/demand.schema.json",
+      "name": "demand",
+      "legacy_schema_version": "1.0.0",
+      "legacy_sha256": "101f58be0a148ee4b79aabd18070038eab0095b66bba6d7cb10548740a97298a",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:8e635dae-8eb3-483d-93a2-0adac430386f",
+      "legacy_schema_file": "migrations/starter/v1/demand.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/event.schema.json",
+      "name": "event",
+      "legacy_schema_version": "1.0.0",
+      "legacy_sha256": "f0c34d59049e0c195d0e3c224a8383e7a51ce1135d1b521a812c5198bef6404b",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:1f2cb297-7fc8-4e77-8713-a407328625d3",
+      "legacy_schema_file": "migrations/starter/v1/event.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/execution.schema.json",
+      "name": "execution",
+      "legacy_schema_version": "1.0.0",
+      "legacy_sha256": "7413de6028e5ce183d93f11d82cf61c2cf04ccb645fd284a6f84ccc2d27f450a",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:f1c757f2-6c3c-43ec-b698-010a369d617b",
+      "legacy_schema_file": "migrations/starter/v1/execution.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/lock.schema.json",
+      "name": "lock",
+      "legacy_schema_version": "1.0.0",
+      "legacy_sha256": "dd8557be0589391e18e6e375826a4ef3a31a2fba62cfda02b17e8b6c7d42a0b6",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:18a8db10-2a5e-4e60-866d-5fcf770a6b21",
+      "legacy_schema_file": "migrations/starter/v1/lock.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/override.schema.json",
+      "name": "override",
+      "legacy_schema_version": null,
+      "legacy_sha256": "0b190a33be677b50dcb3c4f85119be25f7c98cbdc64b0279e3fb2d5d22c651d1",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:752e1c69-5b1b-4e8d-b6e7-9e9bb274230e",
+      "legacy_schema_file": "migrations/starter/v1/override.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/project.schema.json",
+      "name": "project",
+      "legacy_schema_version": null,
+      "legacy_sha256": "b9a908e5c4d846b2aa8f2853099743acec4d98faed128765e16a146af9b1735a",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:8e1aa7fd-94e8-4ae3-949e-95af00e2cdde",
+      "legacy_schema_file": "migrations/starter/v1/project.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/result.schema.json",
+      "name": "result",
+      "legacy_schema_version": "1.0.0",
+      "legacy_sha256": "3146f3e7c577d429217070d9fc3ed4b35a545e8ddd81e01e8c546e590d5ccf14",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:ab7d5ef1-23a2-4c39-838a-5cc4e8862829",
+      "legacy_schema_file": "migrations/starter/v1/result.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/skill.schema.json",
+      "name": "skill",
+      "legacy_schema_version": null,
+      "legacy_sha256": "ba32609d9beda2f2b9438876e67daba80a6a367c010a9ceb3cfcad7f0fa7df2a",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:c573cd93-9b99-40e4-a19f-7796e9d9eede",
+      "legacy_schema_file": "migrations/starter/v1/skill.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/state.schema.json",
+      "name": "state",
+      "legacy_schema_version": "1.0.0",
+      "legacy_sha256": "25e6ae6b9a8df9fc5dec96dc143195f97c98403671049b2d846b7fd754ff9a60",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:fe4c552e-5619-473a-9e53-fb9dfe0d80c0",
+      "legacy_schema_file": "migrations/starter/v1/state.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/task.schema.json",
+      "name": "task",
+      "legacy_schema_version": "1.0.0",
+      "legacy_sha256": "3cbe716acdf7a678d2b16c64f0d233161694ac834cc7ee8c591dabf36035e718",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:0f87bfec-213f-4570-a83d-181bbe29e5c6",
+      "legacy_schema_file": "migrations/starter/v1/task.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/workflow.schema.json",
+      "name": "workflow",
+      "legacy_schema_version": null,
+      "legacy_sha256": "5a7d85e3f92da586990da0cd4ef515d3826753bb4ea8ccbf4cbbee4787cdc5d9",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:90221569-bdda-42d0-b752-0f3bee9bf5ed",
+      "legacy_schema_file": "migrations/starter/v1/workflow.schema.json"
+    }
+  ],
+  "aliases": {
+    "task.v1": {
+      "name": "task",
+      "version": "1.0.0",
+      "schema_id": "urn:uuid:0f87bfec-213f-4570-a83d-181bbe29e5c6"
+    },
+    "result.v1": {
+      "name": "result",
+      "version": "1.0.0",
+      "schema_id": "urn:uuid:ab7d5ef1-23a2-4c39-838a-5cc4e8862829"
+    },
+    "task.v2": {
+      "name": "task",
+      "version": "2.0.0",
+      "schema_id": "urn:uuid:fb7c9571-4689-4ce2-bea8-d58250f077b6"
+    },
+    "demand.v3": {
+      "name": "demand",
+      "version": "3.0.0",
+      "schema_id": "urn:uuid:e8c5f2b8-b5bb-4974-9110-761690d2edb6"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+catalog_version: 1.0.0
+skills:
+  - id: requirements-analysis
+    dependencies: []
+    related_knowledge:
+      - quality-engineering
+    capability_labels:
+      - requirements.analysis
+      - acceptance.criteria
+  - id: software-engineering
+    dependencies:
+      - requirements-analysis
+    related_knowledge:
+      - quality-engineering
+    capability_labels:
+      - engineering.design
+      - implementation.planning
+  - id: quality-engineering
+    dependencies:
+      - requirements-analysis
+    related_knowledge:
+      - software-engineering
+    capability_labels:
+      - test.design
+      - root-cause.analysis
+      - adversarial.testing

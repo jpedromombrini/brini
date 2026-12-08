@@ -1,0 +1,51 @@
+{
+  "fixture_version": "1.0.0",
+  "demand": {
+    "schema_version": "3.0.0",
+    "demand_id": "DEM-E07-CODEX-SYN-001",
+    "project_id": "bach-e07-synthetic",
+    "objective": "Fix the synthetic Minimal API so negative item quantities are rejected.",
+    "workflow_id": "direct-engineering",
+    "library_revision": "e0.7-reference-r1",
+    "root_execution_id": null
+  },
+  "task": {
+    "schema_version": "2.0.0",
+    "task_id": "TASK-E07-CODEX-SYN-001",
+    "demand_id": "DEM-E07-CODEX-SYN-001",
+    "agent_id": "engineering",
+    "objective": "Reject quantity values less than one while preserving existing positive and zero-quantity behavior.",
+    "inputs": [
+      {
+        "path": "README.md",
+        "sha256": "c1e8628050813c4bf74afa9169fdc69f7092f42949676d787736f6fec83b1068",
+        "type": "text/markdown"
+      }
+    ],
+    "skills": ["software-engineering"],
+    "acceptance_criteria": [
+      "Positive quantity returns HTTP 201.",
+      "Zero quantity returns HTTP 400.",
+      "Negative quantity returns HTTP 400.",
+      "Only Program.cs is changed and no dependency is added."
+    ],
+    "requested_capabilities": ["engineering.implementation"],
+    "expected_artifacts": ["Program.cs"]
+  },
+  "workspace_fixture": "tests/fixtures/e0.6/minimal-api",
+  "context": {
+    "policy_revision": "e0.7-synthetic-r1",
+    "skill_catalog": "skills/catalog.yaml",
+    "sources": [
+      {"source_id": "pilot-brief", "kind": "project", "root_id": "project", "path": "README.md", "classification": "public"},
+      {"source_id": "project-file", "kind": "project", "root_id": "project", "path": "MinimalApi.csproj", "classification": "public"},
+      {"source_id": "output-program", "kind": "project", "root_id": "project", "path": "Program.cs", "classification": "public"},
+      {"source_id": "skill-software-engineering", "kind": "skill_document", "skill_id": "software-engineering", "root_id": "skills", "path": "software-engineering/SKILL.md", "classification": "public"},
+      {"source_id": "skill-requirements-analysis", "kind": "skill_document", "skill_id": "requirements-analysis", "root_id": "skills", "path": "management/requirements-analysis/SKILL.md", "classification": "public"}
+    ]
+  },
+  "synthetic_validation": {
+    "kind": "negative-quantity-guard",
+    "expected_artifact": "Program.cs"
+  }
+}

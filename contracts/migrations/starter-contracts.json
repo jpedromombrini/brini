@@ -1,0 +1,132 @@
+{
+  "migration_policy": "explicit-selection-required; no automatic payload migration or legacy identifier fallback",
+  "compatibility_claim": "none until producer/consumer validation tests demonstrate it",
+  "starter_contracts": [
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/adapter.schema.json",
+      "name": "adapter",
+      "legacy_schema_version": null,
+      "legacy_sha256": "2e1496b04a76ba554fd47c22972c385fb00a5a483e3c5f869ca26f9a66762618",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:94e5557e-d6f6-403c-8235-f99b1a00f2f1",
+      "legacy_schema_file": "migrations/starter/v1/adapter.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/agent.schema.json",
+      "name": "agent",
+      "legacy_schema_version": null,
+      "legacy_sha256": "4f92cff10982980da7ccad268a764938e0b49bd33ddd5b468a01574e58896132",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:c3c0e676-32ab-4e25-b77c-2b0dbd992bb3",
+      "legacy_schema_file": "migrations/starter/v1/agent.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/approval.schema.json",
+      "name": "approval",
+      "legacy_schema_version": "1.0.0",
+      "legacy_sha256": "a08e56ccf4241f038d45db30b7f8993a0d8abc8694691d359a29fbdec77656ed",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:7b4717ac-a18b-47bb-a96e-75f4cc6224b6",
+      "legacy_schema_file": "migrations/starter/v1/approval.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/demand.schema.json",
+      "name": "demand",
+      "legacy_schema_version": "1.0.0",
+      "legacy_sha256": "101f58be0a148ee4b79aabd18070038eab0095b66bba6d7cb10548740a97298a",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:8e635dae-8eb3-483d-93a2-0adac430386f",
+      "legacy_schema_file": "migrations/starter/v1/demand.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/event.schema.json",
+      "name": "event",
+      "legacy_schema_version": "1.0.0",
+      "legacy_sha256": "f0c34d59049e0c195d0e3c224a8383e7a51ce1135d1b521a812c5198bef6404b",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:1f2cb297-7fc8-4e77-8713-a407328625d3",
+      "legacy_schema_file": "migrations/starter/v1/event.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/execution.schema.json",
+      "name": "execution",
+      "legacy_schema_version": "1.0.0",
+      "legacy_sha256": "7413de6028e5ce183d93f11d82cf61c2cf04ccb645fd284a6f84ccc2d27f450a",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:f1c757f2-6c3c-43ec-b698-010a369d617b",
+      "legacy_schema_file": "migrations/starter/v1/execution.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/lock.schema.json",
+      "name": "lock",
+      "legacy_schema_version": "1.0.0",
+      "legacy_sha256": "dd8557be0589391e18e6e375826a4ef3a31a2fba62cfda02b17e8b6c7d42a0b6",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:18a8db10-2a5e-4e60-866d-5fcf770a6b21",
+      "legacy_schema_file": "migrations/starter/v1/lock.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/override.schema.json",
+      "name": "override",
+      "legacy_schema_version": null,
+      "legacy_sha256": "0b190a33be677b50dcb3c4f85119be25f7c98cbdc64b0279e3fb2d5d22c651d1",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:752e1c69-5b1b-4e8d-b6e7-9e9bb274230e",
+      "legacy_schema_file": "migrations/starter/v1/override.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/project.schema.json",
+      "name": "project",
+      "legacy_schema_version": null,
+      "legacy_sha256": "b9a908e5c4d846b2aa8f2853099743acec4d98faed128765e16a146af9b1735a",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:8e1aa7fd-94e8-4ae3-949e-95af00e2cdde",
+      "legacy_schema_file": "migrations/starter/v1/project.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/result.schema.json",
+      "name": "result",
+      "legacy_schema_version": "1.0.0",
+      "legacy_sha256": "3146f3e7c577d429217070d9fc3ed4b35a545e8ddd81e01e8c546e590d5ccf14",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:ab7d5ef1-23a2-4c39-838a-5cc4e8862829",
+      "legacy_schema_file": "migrations/starter/v1/result.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/skill.schema.json",
+      "name": "skill",
+      "legacy_schema_version": null,
+      "legacy_sha256": "ba32609d9beda2f2b9438876e67daba80a6a367c010a9ceb3cfcad7f0fa7df2a",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:c573cd93-9b99-40e4-a19f-7796e9d9eede",
+      "legacy_schema_file": "migrations/starter/v1/skill.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/state.schema.json",
+      "name": "state",
+      "legacy_schema_version": "1.0.0",
+      "legacy_sha256": "25e6ae6b9a8df9fc5dec96dc143195f97c98403671049b2d846b7fd754ff9a60",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:fe4c552e-5619-473a-9e53-fb9dfe0d80c0",
+      "legacy_schema_file": "migrations/starter/v1/state.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/task.schema.json",
+      "name": "task",
+      "legacy_schema_version": "1.0.0",
+      "legacy_sha256": "3cbe716acdf7a678d2b16c64f0d233161694ac834cc7ee8c591dabf36035e718",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:0f87bfec-213f-4570-a83d-181bbe29e5c6",
+      "legacy_schema_file": "migrations/starter/v1/task.schema.json"
+    },
+    {
+      "legacy_schema_id": "https://bach.example/contracts/v1/workflow.schema.json",
+      "name": "workflow",
+      "legacy_schema_version": null,
+      "legacy_sha256": "5a7d85e3f92da586990da0cd4ef515d3826753bb4ea8ccbf4cbbee4787cdc5d9",
+      "canonical_version": "1.0.0",
+      "canonical_schema_id": "urn:uuid:90221569-bdda-42d0-b752-0f3bee9bf5ed",
+      "legacy_schema_file": "migrations/starter/v1/workflow.schema.json"
+    }
+  ]
+}

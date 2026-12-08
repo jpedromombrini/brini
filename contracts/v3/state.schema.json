@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:uuid:10e40c84-85ed-4373-89ae-36cc987dd86f",
+  "type": "object",
+  "properties": {
+    "schema_version": { "const": "3.0.0" },
+    "assurance_mode": { "enum": ["assisted", "enforced"] },
+    "demand_id": { "$ref": "#/$defs/identifier" },
+    "revision": { "type": "integer", "minimum": 1 },
+    "status": { "$ref": "#/$defs/status" },
+    "correction_cycles": { "type": "integer", "minimum": 0, "maximum": 2 },
+    "last_event_id": { "$ref": "#/$defs/identifier" },
+    "demand_sha256": { "$ref": "#/$defs/sha256" },
+    "root_execution_id": { "type": ["string", "null"], "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$" },
+    "root_authorization_kind": { "oneOf": [{ "type": "null" }, { "enum": ["assisted_procedural", "enforced_authenticated"] }] },
+    "procedural_checkpoints": { "type": "array", "items": { "$ref": "#/$defs/procedural_checkpoint" } },
+    "delegation_limits": { "$ref": "#/$defs/delegation_limits" },
+    "event_ids": { "type": "array", "items": { "$ref": "#/$defs/identifier" }, "uniqueItems": true },
+    "operations": { "type": "array", "items": { "$ref": "#/$defs/operation" }, "uniqueItems": true },
+    "execution_attempts": { "type": "array", "items": { "$ref": "#/$defs/execution_attempt" } },
+    "delegations": { "type": "array", "items": { "$ref": "#/$defs/delegation" } },
+    "approval_references": { "type": "array", "items": { "$ref": "#/$defs/approval_reference" } },
+    "external_operations": { "type": "array", "items": { "$ref": "#/$defs/external_operation" } },
+    "migration_source": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/migration_source" }] }
+  },
+  "required": [
+    "schema_version", "assurance_mode", "root_authorization_kind", "procedural_checkpoints", "demand_id", "revision", "status", "correction_cycles",
+    "last_event_id", "demand_sha256", "root_execution_id", "delegation_limits",
+    "event_ids", "operations", "execution_attempts", "delegations",
+    "approval_references", "external_operations", "migration_source"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "identifier": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$" },
+    "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "status": { "enum": ["created", "discovery", "planning", "awaiting_approval", "in_progress", "in_review", "changes_requested", "awaiting_acceptance", "completed", "blocked", "cancelled"] },
+    "delegation_limits": {
+      "type": "object",
+      "properties": {
+        "max_simultaneous_agent_executions": { "const": 1 },
+        "max_delegation_depth": { "type": "integer", "minimum": 1, "maximum": 2 },
+        "max_delegations_per_demand": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "justification_required": { "const": true }
+      },
+      "required": ["max_simultaneous_agent_executions", "max_delegation_depth", "max_delegations_per_demand", "justification_required"],
+      "additionalProperties": false
+    },
+    "operation": {
+      "type": "object",
+      "properties": { "operation_id": { "$ref": "#/$defs/identifier" }, "event_id": { "$ref": "#/$defs/identifier" }, "request_sha256": { "$ref": "#/$defs/sha256" }, "revision": { "type": "integer", "minimum": 1 } },
+      "required": ["operation_id", "event_id", "request_sha256", "revision"],
+      "additionalProperties": false
+    },
+    "execution_attempt": {
+      "type": "object",
+      "properties": { "task_id": { "$ref": "#/$defs/identifier" }, "execution_id": { "$ref": "#/$defs/identifier" }, "attempt_number": { "type": "integer", "minimum": 1 }, "execution_sha256": { "$ref": "#/$defs/sha256" }, "status": { "enum": ["running", "completed", "failed", "blocked", "cancelled"] }, "result_sha256": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/sha256" }] } },
+      "required": ["task_id", "execution_id", "attempt_number", "execution_sha256", "status", "result_sha256"],
+      "additionalProperties": false
+    },
+    "procedural_checkpoint": {
+      "type": "object",
+      "properties": {
+        "checkpoint_id": { "$ref": "#/$defs/identifier" },
+        "checkpoint_type": { "enum": ["execution_start", "completion_review"] },
+        "operation_id": { "$ref": "#/$defs/identifier" },
+        "action_scope_sha256": { "$ref": "#/$defs/sha256" },
+        "artifact_manifest_sha256": { "$ref": "#/$defs/sha256" },
+        "execution_id": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/identifier" }] },
+        "attempt_number": { "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 1 }] },
+        "supervisor_ref": { "oneOf": [{ "type": "null" }, { "type": "string", "minLength": 1 }] }
+      },
+      "required": ["checkpoint_id", "checkpoint_type", "operation_id", "action_scope_sha256", "artifact_manifest_sha256", "execution_id", "attempt_number", "supervisor_ref"],
+      "additionalProperties": false
+    },
+    "delegation": {
+      "type": "object",
+      "properties": { "delegation_id": { "$ref": "#/$defs/identifier" }, "execution_id": { "$ref": "#/$defs/identifier" }, "attempt_number": { "type": "integer", "minimum": 1 }, "root_execution_id": { "$ref": "#/$defs/identifier" }, "parent_execution_id": { "$ref": "#/$defs/identifier" }, "parent_delegation_id": { "type": ["string", "null"], "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$" }, "depth": { "type": "integer", "minimum": 1, "maximum": 2 }, "justification": { "type": "string", "minLength": 1 }, "scope_sha256": { "$ref": "#/$defs/sha256" }, "scope_expansion": { "type": "boolean" }, "authorization_ref": { "type": ["string", "null"] } },
+      "required": ["delegation_id", "execution_id", "attempt_number", "root_execution_id", "parent_execution_id", "parent_delegation_id", "depth", "justification", "scope_sha256", "scope_expansion", "authorization_ref"],
+      "additionalProperties": false
+    },
+    "approval_reference": {
+      "type": "object",
+      "properties": { "approval_id": { "$ref": "#/$defs/identifier" }, "approval_sha256": { "$ref": "#/$defs/sha256" }, "action": { "type": "string", "minLength": 1 }, "action_scope_sha256": { "$ref": "#/$defs/sha256" }, "artifact_manifest_sha256": { "$ref": "#/$defs/sha256" }, "repository_revision": { "type": "string", "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$" }, "authority_ref": { "type": "string", "minLength": 1 }, "policy_revision": { "type": "string", "minLength": 1 }, "operation_id": { "$ref": "#/$defs/identifier" } },
+      "required": ["approval_id", "approval_sha256", "action", "action_scope_sha256", "artifact_manifest_sha256", "repository_revision", "authority_ref", "policy_revision", "operation_id"],
+      "additionalProperties": false
+    },
+    "external_operation": {
+      "type": "object",
+      "properties": { "external_operation_id": { "$ref": "#/$defs/identifier" }, "external_operation_type": { "type": "string", "minLength": 1 }, "outcome": { "enum": ["pending", "uncertain", "reconciled"] }, "result_sha256": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/sha256" }] } },
+      "required": ["external_operation_id", "external_operation_type", "outcome", "result_sha256"],
+      "additionalProperties": false
+    },
+    "migration_source": {
+      "type": "object",
+      "properties": { "migration_id": { "$ref": "#/$defs/identifier" }, "source_contract_name": { "type": "string", "minLength": 1 }, "source_contract_version": { "type": "string", "minLength": 1 }, "source_schema_id": { "type": "string", "minLength": 1 }, "source_sha256": { "$ref": "#/$defs/sha256" } },
+      "required": ["migration_id", "source_contract_name", "source_contract_version", "source_schema_id", "source_sha256"],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,24 @@
+policy_version: 1.0.0
+project_id: bach-sandbox
+revision: example-r1
+classifications:
+  project-public: allow
+  restricted: deny
+mandatory_prohibitions:
+  - restricted
+allowed_skills:
+  - requirements-analysis
+denied_sources: []
+exceptions: []
+sources:
+  - source_id: project-business-context
+    kind: project
+    root_id: project
+    path: .bach/context/business.md
+    classification: project-public
+  - source_id: skill-requirements-analysis
+    kind: skill_document
+    skill_id: requirements-analysis
+    root_id: skills
+    path: management/requirements-analysis/SKILL.md
+    classification: project-public

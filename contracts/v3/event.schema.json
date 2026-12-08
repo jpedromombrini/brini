@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:uuid:a000cdd2-bddf-4364-9177-c485d8d30ea9",
+  "type": "object",
+  "properties": {
+    "schema_version": { "const": "3.0.0" },
+    "event_id": { "$ref": "#/$defs/identifier" },
+    "operation_id": { "$ref": "#/$defs/identifier" },
+    "demand_id": { "$ref": "#/$defs/identifier" },
+    "revision": { "type": "integer", "minimum": 1 },
+    "previous_revision": { "type": "integer", "minimum": 0 },
+    "event_type": {
+      "enum": [
+        "demand_created",
+        "demand_status_transition",
+        "correction_cycle_incremented",
+        "execution_attempt_recorded",
+        "execution_attempt_finished",
+        "root_execution_established",
+        "delegation_recorded",
+        "approval_reference_recorded",
+        "external_operation_state_changed",
+        "legacy_migration_recorded"
+      ]
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "demand_sha256": { "$ref": "#/$defs/sha256" },
+        "demand_schema_id": { "const": "urn:uuid:e8c5f2b8-b5bb-4974-9110-761690d2edb6" },
+        "delegation_limits": { "$ref": "#/$defs/delegation_limits" },
+        "initial_status": { "const": "created" },
+        "from_status": { "$ref": "#/$defs/status" },
+        "to_status": { "$ref": "#/$defs/status" },
+        "correction_cycles": { "type": "integer", "minimum": 0, "maximum": 2 },
+        "task_id": { "$ref": "#/$defs/identifier" },
+        "execution_id": { "$ref": "#/$defs/identifier" },
+        "attempt_number": { "type": "integer", "minimum": 1 },
+        "execution_sha256": { "$ref": "#/$defs/sha256" },
+        "execution_outcome": { "enum": ["completed", "failed", "blocked", "cancelled"] },
+        "result_sha256": { "$ref": "#/$defs/sha256" },
+        "root_execution_id": { "$ref": "#/$defs/identifier" },
+        "parent_execution_id": { "$ref": "#/$defs/identifier" },
+        "parent_delegation_id": { "type": ["string", "null"], "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$" },
+        "delegation_id": { "$ref": "#/$defs/identifier" },
+        "depth": { "type": "integer", "minimum": 1, "maximum": 2 },
+        "justification": { "type": "string", "minLength": 1 },
+        "scope_sha256": { "$ref": "#/$defs/sha256" },
+        "scope_expansion": { "type": "boolean" },
+        "authorization_ref": { "type": ["string", "null"], "minLength": 1 },
+        "approval_id": { "$ref": "#/$defs/identifier" },
+        "approval_sha256": { "$ref": "#/$defs/sha256" },
+        "action": { "type": "string", "minLength": 1 },
+        "action_scope_sha256": { "$ref": "#/$defs/sha256" },
+        "artifact_manifest_sha256": { "$ref": "#/$defs/sha256" },
+        "repository_revision": { "type": "string", "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$" },
+        "authority_ref": { "type": "string", "minLength": 1 },
+        "policy_revision": { "type": "string", "minLength": 1 },
+        "external_operation_id": { "$ref": "#/$defs/identifier" },
+        "external_operation_type": { "type": "string", "minLength": 1 },
+        "outcome": { "enum": ["pending", "uncertain", "reconciled"] },
+        "source_contract_name": { "type": "string", "minLength": 1 },
+        "source_contract_version": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
+        "source_schema_id": { "type": "string", "minLength": 1 },
+        "source_sha256": { "$ref": "#/$defs/sha256" },
+        "migration_id": { "$ref": "#/$defs/identifier" }
+      },
+      "additionalProperties": false,
+      "minProperties": 1
+    },
+    "created_at": { "type": "string", "format": "date-time" }
+  },
+  "required": [
+    "schema_version", "event_id", "operation_id", "demand_id", "revision",
+    "previous_revision", "event_type", "payload", "created_at"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "identifier": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$" },
+    "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "status": {
+      "enum": ["created", "discovery", "planning", "awaiting_approval", "in_progress", "in_review", "changes_requested", "awaiting_acceptance", "completed", "blocked", "cancelled"]
+    },
+    "delegation_limits": {
+      "type": "object",
+      "properties": {
+        "max_simultaneous_agent_executions": { "const": 1 },
+        "max_delegation_depth": { "type": "integer", "minimum": 1, "maximum": 2 },
+        "max_delegations_per_demand": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "justification_required": { "const": true }
+      },
+      "required": ["max_simultaneous_agent_executions", "max_delegation_depth", "max_delegations_per_demand", "justification_required"],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bach.example/contracts/v1/event.schema.json",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "event_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+    },
+    "demand_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "from_status": {
+      "enum": [
+        "created",
+        "discovery",
+        "planning",
+        "awaiting_approval",
+        "in_progress",
+        "in_review",
+        "changes_requested",
+        "awaiting_acceptance",
+        "completed",
+        "blocked",
+        "cancelled"
+      ]
+    },
+    "to_status": {
+      "enum": [
+        "created",
+        "discovery",
+        "planning",
+        "awaiting_approval",
+        "in_progress",
+        "in_review",
+        "changes_requested",
+        "awaiting_acceptance",
+        "completed",
+        "blocked",
+        "cancelled"
+      ]
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "schema_version",
+    "event_id",
+    "demand_id",
+    "revision",
+    "from_status",
+    "to_status",
+    "created_at"
+  ],
+  "additionalProperties": false
+}

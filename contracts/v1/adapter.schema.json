@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:uuid:94e5557e-d6f6-403c-8235-f99b1a00f2f1",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "execution_modes": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "manual",
+          "automated"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "operations": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "support": {
+            "enum": [
+              "available",
+              "conditional",
+              "unavailable"
+            ]
+          },
+          "enforcement": {
+            "enum": [
+              "external",
+              "native",
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "support",
+          "enforcement"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "id",
+    "version",
+    "execution_modes",
+    "operations",
+    "capabilities"
+  ],
+  "additionalProperties": false
+}

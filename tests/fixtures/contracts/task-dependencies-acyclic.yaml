@@ -1,0 +1,34 @@
+tasks:
+  - schema_version: "2.0.0"
+    task_id: TASK-A
+    demand_id: DEM-2
+    agent_id: agent-a
+    objective: Synthetic graph task A
+    inputs: []
+    skills: []
+    acceptance_criteria: []
+    requested_capabilities: []
+    expected_artifacts: []
+    depends_on: []
+  - schema_version: "2.0.0"
+    task_id: TASK-B
+    demand_id: DEM-2
+    agent_id: agent-a
+    objective: Synthetic graph task B
+    inputs: []
+    skills: []
+    acceptance_criteria: []
+    requested_capabilities: []
+    expected_artifacts: []
+    depends_on: [TASK-A]
+  - schema_version: "2.0.0"
+    task_id: TASK-C
+    demand_id: DEM-2
+    agent_id: agent-a
+    objective: Synthetic graph task C
+    inputs: []
+    skills: []
+    acceptance_criteria: []
+    requested_capabilities: []
+    expected_artifacts: []
+    depends_on: [TASK-A]

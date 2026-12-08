@@ -1,0 +1,16 @@
+id: bach-sandbox
+name: Bach Sandbox
+stack:
+  backend: dotnet
+  version: '10'
+  style: minimal-api
+skills:
+- requirements-analysis
+governance_profile: controlled
+context_files:
+- .bach/context/business.md
+allowed_adapters:
+- generic
+- claude-code
+- codex
+- gemini-cli

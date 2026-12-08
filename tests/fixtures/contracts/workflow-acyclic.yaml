@@ -1,0 +1,7 @@
+steps:
+  - id: build
+    depends_on: []
+  - id: test
+    depends_on: [build]
+  - id: report
+    depends_on: [test]

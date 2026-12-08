@@ -1,0 +1,51 @@
+{
+  "migration_id": "demand-canonical-v1-or-v2-to-v3-explicit-root",
+  "status": "approved-contract-migration-rule; no automatic migration implementation",
+  "policy": "explicit-source-and-target-selection; no implicit legacy resolution or version fallback",
+  "sources": [
+    {
+      "logical_name": "demand",
+      "version": "1.0.0",
+      "schema_id": "urn:uuid:8e635dae-8eb3-483d-93a2-0adac430386f",
+      "schema_sha256": "e8a5eda8ffec86e07cc81021cd037d99bd2ba33afb0a2d26bad221a341d2d6a9"
+    },
+    {
+      "logical_name": "demand",
+      "version": "2.0.0",
+      "schema_id": "urn:uuid:2bf02351-03ed-46fb-98fa-8de6029146d4",
+      "schema_sha256": "49de74238e0f6111ebde2bc5c187c30f24b17b4dcea58af2dc302c8ab2e1d257"
+    }
+  ],
+  "target": {
+    "logical_name": "demand",
+    "version": "3.0.0",
+    "schema_id": "urn:uuid:e8c5f2b8-b5bb-4974-9110-761690d2edb6",
+    "schema_sha256": "29ceb4500227cf74fe60923fdf6ecc8b781ce08307d77da4d4c8d724abb795e4",
+    "schema_file": "v3/demand.schema.json"
+  },
+  "required_human_input": {
+    "field": "root_execution_id",
+    "rules": [
+      "Use null only while the demand is in its planning stage and no execution exists.",
+      "Before lineage validation, explicitly bind the demand to the execution_id of its actual primary non-delegated execution.",
+      "The selected execution must exist in the same validation context and belong to the same demand.",
+      "Never infer or select the value from ordering, a decoy execution, or absence of delegation metadata."
+    ]
+  },
+  "field_mapping": {
+    "schema_version": "Set explicitly to 3.0.0.",
+    "demand_id": "Copy without changing identity.",
+    "project_id": "Copy without changing identity.",
+    "objective": "Copy without changing meaning.",
+    "workflow_id": "Copy without changing identity.",
+    "library_revision": "Copy without changing revision.",
+    "delegation_limits": "Preserve when present; when absent, populate the approved E02-OP-05 defaults: one simultaneous execution, depth 2, five distinct delegations, and required justification.",
+    "budget": "Preserve when present; do not fabricate runtime enforcement evidence."
+  },
+  "compatibility": {
+    "classification": "MAJOR; demand@3.0.0 requires a newly required field and changes lineage validation semantics.",
+    "automatic_payload_rewrite": false,
+    "legacy_lineage_validation": "Rejected until the document is explicitly migrated to demand@3.0.0 with a non-null authoritative root_execution_id.",
+    "historical_sources": "demand@1.0.0 and demand@2.0.0 remain immutable and resolvable by exact identity."
+  }
+}

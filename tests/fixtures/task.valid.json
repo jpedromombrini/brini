@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0.0",
+  "task_id": "TASK-001",
+  "demand_id": "DEMAND-001",
+  "agent_id": "business-analyst",
+  "objective": "Specify sandbox product registration",
+  "inputs": [],
+  "skills": [
+    "requirements-analysis"
+  ],
+  "acceptance_criteria": [
+    "Requirements are testable"
+  ],
+  "requested_capabilities": [
+    "filesystem.read"
+  ],
+  "expected_artifacts": [
+    "specification.md"
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "format_version": "1.0.0",
+  "target_contracts": [
+    { "name": "demand", "version": "3.0.0" },
+    { "name": "event", "version": "3.0.0" },
+    { "name": "state", "version": "2.0.0" }
+  ],
+  "supported_sources": [
+    { "name": "demand", "versions": ["1.0.0", "2.0.0", "3.0.0"] },
+    { "name": "event", "versions": ["1.0.0", "2.0.0"] },
+    { "name": "execution", "versions": ["1.0.0", "2.0.0"] },
+    { "name": "state", "versions": ["1.0.0"] }
+  ],
+  "requirements": {
+    "automatic_conversion": false,
+    "source_bytes_are_preserved": true,
+    "source_references_are_exact": true,
+    "source_document_digest": "sha256(canonical-json(source-document-or-event-array))",
+    "target_versions_are_exact": true,
+    "root_identity_is_never_inferred": true,
+    "root_binding_required_when_execution_history_exists": true,
+    "legacy_delegation_history_requires_explicit_lineage_mapping": true,
+    "ambiguous_history_blocks_migration": true,
+    "journal_append_requires_trusted_authorization": true
+  }
+}
