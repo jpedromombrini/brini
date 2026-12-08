@@ -57,7 +57,7 @@ def test_discovery_binds_resolved_binary_version_and_required_supervised_options
     binary = _fake_executable(tmp_path)
     monkeypatch.setenv("PATH", str(tmp_path))
     help_text = (
-        "--strict-config --config <key=value> --sandbox workspace-write "
+        "--strict-config --config <key=value> --disable <FEATURE> --sandbox workspace-write "
         "--ask-for-approval on-request --cd <DIR>"
     )
 
@@ -93,7 +93,7 @@ def test_missing_executable_fails_closed_and_path_order_selects_one_binary(tmp_p
     first = _fake_executable(first_dir)
     _fake_executable(second_dir)
     monkeypatch.setenv("PATH", f"{first_dir}{os.pathsep}{second_dir}")
-    help_text = "--strict-config --config --sandbox workspace-write --ask-for-approval on-request --cd"
+    help_text = "--strict-config --config --disable <FEATURE> --sandbox workspace-write --ask-for-approval on-request --cd"
 
     def runner(argv, **kwargs):
         if argv[-1] == "--version":
@@ -115,7 +115,7 @@ def test_failed_discovery_command_blocks_profile(tmp_path, failed_command):
         if argv[-1] == "--version":
             return subprocess.CompletedProcess(argv, 0, "codex-cli 0.174.0", "")
         return subprocess.CompletedProcess(
-            argv, 0, "--strict-config --config --sandbox workspace-write --ask-for-approval on-request --cd", "",
+            argv, 0, "--strict-config --config --disable <FEATURE> --sandbox workspace-write --ask-for-approval on-request --cd", "",
         )
 
     with pytest.raises(CodexAdapterError, match="command failed"):
@@ -142,7 +142,10 @@ def test_dedicated_snapshot_binds_home_configuration_and_workspace_trust(tmp_pat
     home, workspace = _dedicated_home(tmp_path, monkeypatch)
     first = CodexNativeAdapter.configuration_snapshot(workspace)
     config = home / "config.toml"
-    config.write_text(config.read_text(encoding="utf-8") + "# reviewed configuration change\n", encoding="utf-8")
+    config.write_text(
+        config.read_text(encoding="utf-8").replace("project_root_markers = []", 'project_root_markers = [".git"]'),
+        encoding="utf-8",
+    )
     second = CodexNativeAdapter.configuration_snapshot(workspace)
     assert first["sha256"] != second["sha256"]
     assert first["codex_home"] == str(home)
@@ -241,6 +244,156 @@ def test_known_codex_runtime_state_does_not_invalidate_context_but_unknown_home_
     assert any("unclassified sources" in item for item in blocked["unsupported_native_context"])
 
 
+@pytest.mark.parametrize("name", ["state_unreviewed.sqlite", "codex-unreviewed.json"])
+def test_unclassified_codex_home_prefixes_do_not_receive_generic_exemptions(tmp_path, monkeypatch, name):
+    home, workspace = _dedicated_home(tmp_path, monkeypatch)
+    (home / name).write_text("unknown operational file", encoding="utf-8")
+    snapshot = CodexNativeAdapter.configuration_snapshot(workspace)
+    assert any(name in item for item in snapshot["unsupported_native_context"])
+
+
+def test_known_sqlite_sidecars_are_runtime_state_but_unknown_sidecars_block(tmp_path, monkeypatch):
+    home, workspace = _dedicated_home(tmp_path, monkeypatch)
+    for name in (
+        "state_5.sqlite-shm", "state_5.sqlite-wal",
+        "goals_1.sqlite-shm", "goals_1.sqlite-wal",
+        "memories_1.sqlite-shm", "memories_1.sqlite-wal",
+        "memories_v2_1.sqlite-shm", "memories_v2_1.sqlite-wal",
+    ):
+        (home / name).write_bytes(b"opaque sqlite sidecar test data")
+    accepted = CodexNativeAdapter.configuration_snapshot(workspace)
+    assert not accepted["unsupported_native_context"]
+    assert "opaque sqlite sidecar test data" not in repr(accepted)
+
+    (home / "unclassified.sqlite-wal").write_bytes(b"must remain unknown")
+    blocked = CodexNativeAdapter.configuration_snapshot(workspace)
+    assert any("unclassified sources" in item for item in blocked["unsupported_native_context"])
+
+
+def test_native_plugin_cache_is_classified_only_under_disabled_plugin_features(tmp_path, monkeypatch):
+    home, workspace = _dedicated_home(tmp_path, monkeypatch)
+    cached = home / "plugins/cache/openai-curated-remote/sample/local/skills/sample/SKILL.md"
+    cached.parent.mkdir(parents=True)
+    cached.write_text("not authorized prompt context", encoding="utf-8")
+    snapshot = CodexNativeAdapter.configuration_snapshot(workspace, codex_version="0.174.0")
+    assert not snapshot["unsupported_native_context"]
+    assert "not authorized prompt context" not in repr(snapshot)
+    assert any(
+        item["kind"] == "native-plugin-cache"
+        and item["status"] == "plugins-and-remote-plugins-disabled-for-this-invocation"
+        for item in snapshot["source_inventory"]
+    )
+    args = CodexNativeAdapter.invocation_arguments(workspace)
+    assert args[:4] == ["--disable", "plugins", "--disable", "remote_plugin"]
+    unqualified = CodexNativeAdapter.configuration_snapshot(workspace, codex_version="0.175.0")
+    assert any("behaviorally qualified Codex version" in item for item in unqualified["unsupported_native_context"])
+    missing_version = CodexNativeAdapter.configuration_snapshot(workspace)
+    assert any("behaviorally qualified Codex version" in item for item in missing_version["unsupported_native_context"])
+
+    (home / "plugins/active-plugin/manifest.json").parent.mkdir()
+    (home / "plugins/active-plugin/manifest.json").write_text("{}", encoding="utf-8")
+    blocked = CodexNativeAdapter.configuration_snapshot(workspace)
+    assert any("outside the classified native cache" in item for item in blocked["unsupported_native_context"])
+
+
+def test_exact_empty_plugin_install_staging_is_operational_and_digest_stable(tmp_path, monkeypatch):
+    home, workspace = _dedicated_home(tmp_path, monkeypatch)
+    (home / "plugins/cache").mkdir(parents=True)
+    before = CodexNativeAdapter.configuration_snapshot(workspace, codex_version="0.174.0")
+    staging = home / "plugins/.remote-plugin-install-staging"
+    staging.mkdir()
+    after = CodexNativeAdapter.configuration_snapshot(workspace, codex_version="0.174.0")
+    assert not before["unsupported_native_context"]
+    assert not after["unsupported_native_context"]
+    assert after["sha256"] == before["sha256"]
+
+
+@pytest.mark.parametrize("staging_kind", ["symlink", "file", "nonempty", "enumeration-error"])
+def test_plugin_install_staging_rejects_unsafe_state(tmp_path, monkeypatch, staging_kind):
+    home, workspace = _dedicated_home(tmp_path, monkeypatch)
+    (home / "plugins/cache").mkdir(parents=True)
+    staging = home / "plugins/.remote-plugin-install-staging"
+    if staging_kind == "symlink":
+        target = tmp_path / "target"
+        target.mkdir()
+        staging.symlink_to(target, target_is_directory=True)
+    elif staging_kind == "file":
+        staging.write_text("not a directory", encoding="utf-8")
+    else:
+        staging.mkdir()
+        if staging_kind == "nonempty":
+            (staging / "payload").write_text("must block", encoding="utf-8")
+        else:
+            original_iterdir = Path.iterdir
+
+            def failing_iterdir(path):
+                if path == staging:
+                    raise PermissionError("synthetic inspection failure")
+                return original_iterdir(path)
+
+            monkeypatch.setattr(Path, "iterdir", failing_iterdir)
+
+    snapshot = CodexNativeAdapter.configuration_snapshot(workspace, codex_version="0.174.0")
+    assert any("staging" in item for item in snapshot["unsupported_native_context"])
+
+
+def test_workspace_trust_config_rejects_unclassified_project_fields(tmp_path, monkeypatch):
+    home, workspace = _dedicated_home(tmp_path, monkeypatch)
+    config = home / "config.toml"
+    config.write_text(
+        config.read_text(encoding="utf-8").replace(
+            'trust_level = "trusted"', 'trust_level = "trusted"\nunreviewed = true',
+        ),
+        encoding="utf-8",
+    )
+    snapshot = CodexNativeAdapter.configuration_snapshot(workspace)
+    assert any("workspace trust entry contains unsupported settings" in item
+               for item in snapshot["unsupported_native_context"])
+
+
+@pytest.mark.parametrize("tui_text", [
+    "[tui]\nscreen_reader_detection_done = 1\n",
+    "[tui]\nunknown_ui_setting = true\n",
+    "[tui.model_availability_nux]\n\"gpt-x\" = -1\n",
+    "[tui.model_availability_nux]\n\"gpt-x\" = true\n",
+])
+def test_unsupported_or_mistyped_tui_settings_fail_closed(tmp_path, monkeypatch, tui_text):
+    home, workspace = _dedicated_home(tmp_path, monkeypatch)
+    config = home / "config.toml"
+    config.write_text(config.read_text(encoding="utf-8") + "\n" + tui_text, encoding="utf-8")
+    snapshot = CodexNativeAdapter.configuration_snapshot(workspace)
+    assert snapshot["unsupported_native_context"]
+
+
+def test_only_classified_tui_state_is_excluded_from_authorization_identity(tmp_path, monkeypatch):
+    home, workspace = _dedicated_home(tmp_path, monkeypatch)
+    config = home / "config.toml"
+    original = CodexNativeAdapter.configuration_snapshot(workspace)
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + '\n[tui]\nscreen_reader_detection_done = true\n'
+        + '[tui.model_availability_nux]\n"gpt-6.1-sol" = 1\n',
+        encoding="utf-8",
+    )
+    first = CodexNativeAdapter.configuration_snapshot(workspace)
+    assert first["sha256"] == original["sha256"]
+
+    config.write_text(
+        config.read_text(encoding="utf-8").replace('"gpt-6.1-sol" = 1', '"gpt-6.1-sol" = 2'),
+        encoding="utf-8",
+    )
+    second = CodexNativeAdapter.configuration_snapshot(workspace)
+    assert second["sha256"] == first["sha256"]
+
+    config.write_text(
+        config.read_text(encoding="utf-8").replace('network_access = false', 'network_access = true'),
+        encoding="utf-8",
+    )
+    changed_permission = CodexNativeAdapter.configuration_snapshot(workspace)
+    assert changed_permission["sha256"] != second["sha256"]
+    assert changed_permission["unsupported_native_context"]
+
+
 def test_symlinked_native_skill_directory_blocks_snapshot(tmp_path, monkeypatch):
     _, workspace = _dedicated_home(tmp_path, monkeypatch)
     target = tmp_path / "outside-skills"
@@ -282,7 +435,8 @@ def test_effective_prompt_input_digest_ignores_only_volatile_ids(tmp_path, monke
     assert "secret stderr" not in repr(one)
     assert len(calls) == 3
     assert calls[0][0] == [
-        "/fake/codex", "debug", "prompt-input", "--config", "skills.bundled.enabled=false",
+        "/fake/codex", "--disable", "plugins", "--disable", "remote_plugin",
+        "debug", "prompt-input", "--config", "skills.bundled.enabled=false",
         "--config", "skills.include_instructions=false",
     ]
     assert calls[0][1]["cwd"] == str(workspace)
@@ -345,11 +499,11 @@ def test_authorization_identity_ignores_tty_help_wrapping_but_retains_help_evide
     binary = _fake_executable(tmp_path)
     monkeypatch.setenv("PATH", str(tmp_path))
     pipe_help = (
-        "--strict-config --config <key=value> --sandbox workspace-write "
+        "--strict-config --config <key=value> --disable <FEATURE> --sandbox workspace-write "
         "--ask-for-approval on-request --cd <DIR> description spanning a long terminal line"
     )
     tty_help = (
-        "--strict-config --config <key=value> --sandbox workspace-write "
+        "--strict-config --config <key=value> --disable <FEATURE> --sandbox workspace-write "
         "--ask-for-approval on-request --cd <DIR> description spanning a\nterminal line"
     )
 
@@ -400,7 +554,7 @@ def test_authorization_digest_binds_version_binary_capabilities_arguments_config
         staticmethod(lambda workspace: [*original_arguments(workspace), "--unreviewed-option"]),
     )
     assert CodexNativeAdapter.authorization_digest(package, profile, config, prompt) != original
-    assert CodexNativeAdapter.AUTHORIZATION_DIGEST_VERSION == "codex-native-assisted-v2"
+    assert CodexNativeAdapter.AUTHORIZATION_DIGEST_VERSION == "codex-native-assisted-v3"
     assert len(original) == 64
 
 
@@ -408,7 +562,8 @@ def test_invocation_uses_only_reviewed_native_overrides_without_bypasses(tmp_pat
     profile = ExecutorProfile("/path/codex", "0.174.0", "a" * 64, "b" * 64, (), True, ())
     argv = CodexNativeAdapter.invocation_argv(profile, tmp_path, "synthetic prompt")
     assert argv == [
-        "/path/codex", "--strict-config", "--config", "skills.bundled.enabled=false",
+        "/path/codex", "--disable", "plugins", "--disable", "remote_plugin",
+        "--strict-config", "--config", "skills.bundled.enabled=false",
         "--config", "skills.include_instructions=false", "--sandbox", "workspace-write",
         "--ask-for-approval", "on-request", "--cd", str(tmp_path), "synthetic prompt",
     ]

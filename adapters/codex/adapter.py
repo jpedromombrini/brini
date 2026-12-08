@@ -75,11 +75,13 @@ def file_sha256(path: Path) -> str:
 class CodexNativeAdapter:
     """Discover one local binary and construct an approval-bound TUI call."""
 
-    AUTHORIZATION_DIGEST_VERSION = "codex-native-assisted-v2"
+    AUTHORIZATION_DIGEST_VERSION = "codex-native-assisted-v3"
     REQUIRED_TUI_OPTIONS = (
-        "--strict-config", "--config", "--sandbox", "workspace-write",
+        "--strict-config", "--config", "--disable <FEATURE>", "--sandbox", "workspace-write",
         "--ask-for-approval", "on-request", "--cd",
     )
+    PLUGIN_CACHE_RELATIVE = Path("plugins/cache")
+    PLUGIN_CACHE_VALIDATED_CODEX_VERSION = "0.174.0"
 
     BRINI_CONFIG_HOME_RELATIVE = Path(".local/state/brini/codex-home")
     CONFIG_HOME_RELATIVE = Path(".local/state/bach/codex-home")  # legacy public constant
@@ -182,7 +184,7 @@ class CodexNativeAdapter:
         return str(resolved)
 
     @classmethod
-    def configuration_snapshot(cls, workspace: Path) -> dict[str, Any]:
+    def configuration_snapshot(cls, workspace: Path, *, codex_version: str | None = None) -> dict[str, Any]:
         """Bind the dedicated Codex home and every supported native context source.
 
         File contents are represented only by SHA-256. Credentials are never read,
@@ -226,19 +228,19 @@ class CodexNativeAdapter:
                 "auth.json", "auth.json.lock", "auth.lock", "history.jsonl", "session_index.jsonl",
                 "session_index.jsonl.lock", "sessions", "log", "logs", "cache", ".cache", "models_cache",
                 "models_cache.json", ".local", "state.sqlite", "state_legacy.sqlite", ".sandbox_migration",
-                "installation_id", "tmp", ".tmp", ".sqlite-maintenance.lock", "goals_1.sqlite",
-                "logs_1.sqlite", "logs_2.sqlite", "logs_2.sqlite-shm", "logs_2.sqlite-wal",
-                "memories_1.sqlite", "queue_1.sqlite", "queue_1.sqlite-shm", "queue_1.sqlite-wal",
-                "thread_history_1.sqlite", "thread_history_1.sqlite-shm", "thread_history_1.sqlite-wal",
+                "installation_id", "tmp", ".tmp", ".sqlite-maintenance.lock", "state_5.sqlite",
+                "state_5.sqlite-shm", "state_5.sqlite-wal", "goals_1.sqlite", "goals_1.sqlite-shm",
+                "goals_1.sqlite-wal", "logs_1.sqlite", "logs_2.sqlite", "logs_2.sqlite-shm",
+                "logs_2.sqlite-wal", "memories_1.sqlite", "memories_1.sqlite-shm", "memories_1.sqlite-wal",
+                "memories_v2_1.sqlite", "memories_v2_1.sqlite-shm", "memories_v2_1.sqlite-wal",
+                "queue_1.sqlite", "queue_1.sqlite-shm", "queue_1.sqlite-wal", "thread_history_1.sqlite",
+                "thread_history_1.sqlite-shm", "thread_history_1.sqlite-wal",
                 "rollout-migrations", "ipc", "app-server-control", "app-server-daemon", "shell_snapshots",
                 "slash_command_usage.json", "slash_command_usage.lock", "thread-writer-locks",
                 "tui-thread-reference-capabilities", "version.json", "worktrees", "packages",
             }
             recognized = native_home_sources | runtime_home_entries
-            unknown_home = {
-                name for name in home_entries
-                if name not in recognized and not name.startswith(("state_", "codex-"))
-            }
+            unknown_home = home_entries - recognized
             source_inventory.append({
                 "path": str(home), "kind": "codex-home-entries",
                 "native_entries_sha256": canonical_digest(sorted(home_entries & native_home_sources)),
@@ -330,12 +332,50 @@ class CodexNativeAdapter:
                 blockers.append("dedicated Codex configuration is not valid UTF-8 TOML")
             allowed_top_level = {
                 "approval_policy", "sandbox_mode", "project_root_markers", "project_doc_fallback_filenames", "sandbox_workspace_write",
-                "shell_environment_policy", "skills", "projects",
+                "shell_environment_policy", "skills", "projects", "tui",
             }
             unknown = sorted(set(parsed) - allowed_top_level)
             if unknown:
                 blockers.append("dedicated Codex configuration contains unsupported settings: " + ", ".join(unknown))
             safe_values = {key: parsed.get(key) for key in sorted(allowed_top_level) if key in parsed}
+            tui = parsed.get("tui")
+            identity_config = dict(parsed)
+            if tui is not None:
+                if not isinstance(tui, Mapping):
+                    blockers.append("dedicated Codex TUI configuration must be a table")
+                else:
+                    allowed_tui = {"screen_reader_detection_done", "model_availability_nux"}
+                    if set(tui) - allowed_tui:
+                        blockers.append("dedicated Codex TUI configuration contains unsupported settings")
+                    screen_reader_done = tui.get("screen_reader_detection_done")
+                    if "screen_reader_detection_done" in tui and type(screen_reader_done) is not bool:
+                        blockers.append("tui.screen_reader_detection_done must be a boolean")
+                    nux = tui.get("model_availability_nux")
+                    if nux is not None and (
+                        not isinstance(nux, Mapping)
+                        or any(not isinstance(key, str) or not key or type(value) is not int or value < 0
+                               for key, value in nux.items())
+                    ):
+                        blockers.append(
+                            "tui.model_availability_nux must map nonempty model names to nonnegative integers"
+                        )
+                    # These two native UI counters do not change effective
+                    # execution, capabilities, permissions, or model context.
+                    identity_tui = dict(tui)
+                    identity_tui.pop("screen_reader_detection_done", None)
+                    identity_tui.pop("model_availability_nux", None)
+                    if identity_tui:
+                        identity_config["tui"] = identity_tui
+                    else:
+                        identity_config.pop("tui", None)
+            config_identity_digest = canonical_digest(identity_config)
+            safe_values = identity_config
+            for entry in files:
+                if entry["path"] == str(config_path.resolve()):
+                    entry["sha256"] = config_identity_digest
+            for entry in source_inventory:
+                if entry["path"] == str(config_path.resolve()) and entry["kind"] == "dedicated-config":
+                    entry["sha256"] = config_identity_digest
             if parsed.get("approval_policy") != "on-request" or parsed.get("sandbox_mode") != "workspace-write":
                 blockers.append("dedicated Codex approval or sandbox setting differs from the reviewed profile")
             if parsed.get("project_root_markers") != []:
@@ -357,6 +397,8 @@ class CodexNativeAdapter:
             project_entry = projects.get(str(workspace)) if isinstance(projects, Mapping) else None
             if not isinstance(project_entry, Mapping) or project_entry.get("trust_level") != "trusted":
                 blockers.append("the exact pilot workspace is not explicitly trusted in dedicated Codex configuration")
+            elif set(project_entry) != {"trust_level"}:
+                blockers.append("dedicated Codex workspace trust entry contains unsupported settings")
             if isinstance(projects, Mapping) and set(projects) != {str(workspace)}:
                 blockers.append("dedicated Codex configuration contains project trust entries outside the pilot workspace")
 
@@ -367,7 +409,7 @@ class CodexNativeAdapter:
         )
         for path, category in native_home_sources:
             record_file(path, category, always_block=True)
-        for directory, category in ((home / "rules", "home-rules"), (home / "plugins", "home-plugins")):
+        for directory, category in ((home / "rules", "home-rules"),):
             try:
                 info = directory.lstat()
             except FileNotFoundError:
@@ -382,6 +424,65 @@ class CodexNativeAdapter:
             source_inventory.append({"path": str(directory), "kind": category, "entries_sha256": canonical_digest(entries)})
             if entries:
                 blockers.append(f"{category} contain unsupported native sources")
+        plugin_root = home / "plugins"
+        try:
+            plugin_root_info = plugin_root.lstat()
+        except FileNotFoundError:
+            plugin_root_info = None
+        except OSError:
+            plugin_root_info = None
+            blockers.append("home-plugins directory cannot be inspected")
+        if plugin_root_info is not None:
+            if stat.S_ISLNK(plugin_root_info.st_mode) or not stat.S_ISDIR(plugin_root_info.st_mode):
+                blockers.append("home-plugins source is not a real directory")
+            else:
+                try:
+                    plugin_entries = {entry.name for entry in plugin_root.iterdir()}
+                except OSError:
+                    plugin_entries = set()
+                    blockers.append("home-plugins directory cannot be enumerated")
+                staging_name = ".remote-plugin-install-staging"
+                if plugin_entries - {"cache", staging_name}:
+                    blockers.append("home-plugins contains sources outside the classified native cache")
+                cache = home / cls.PLUGIN_CACHE_RELATIVE
+                try:
+                    cache_info = cache.lstat()
+                except FileNotFoundError:
+                    cache_info = None
+                except OSError:
+                    cache_info = None
+                    blockers.append("native plugin cache cannot be inspected")
+                if cache_info is not None:
+                    if stat.S_ISLNK(cache_info.st_mode) or not stat.S_ISDIR(cache_info.st_mode):
+                        blockers.append("native plugin cache is not a real directory")
+                    elif codex_version != cls.PLUGIN_CACHE_VALIDATED_CODEX_VERSION:
+                        blockers.append("native plugin cache is classified only for the behaviorally qualified Codex version")
+                    else:
+                        source_inventory.append({
+                            "path": str(cache),
+                            "kind": "native-plugin-cache",
+                            "status": "plugins-and-remote-plugins-disabled-for-this-invocation",
+                        })
+                if staging_name in plugin_entries:
+                    # Codex 0.174.0 owns this exact install-staging path; only
+                    # its empty, real-directory state is operational metadata.
+                    staging = plugin_root / staging_name
+                    try:
+                        staging_info = staging.lstat()
+                    except OSError:
+                        staging_info = None
+                        blockers.append("native plugin install staging state cannot be inspected")
+                    if staging_info is not None:
+                        if stat.S_ISLNK(staging_info.st_mode) or not stat.S_ISDIR(staging_info.st_mode):
+                            blockers.append("native plugin install staging state is not a real directory")
+                        else:
+                            try:
+                                staging_entry = next(staging.iterdir(), None)
+                            except OSError:
+                                staging_entry = None
+                                blockers.append("native plugin install staging state cannot be enumerated")
+                            if staging_entry is not None:
+                                blockers.append("native plugin install staging directory is not empty")
         skill_files(home / "skills", "CODEX_HOME")
 
         # Codex also searches these documented user/admin/repository skill roots,
@@ -541,7 +642,7 @@ class CodexNativeAdapter:
         passthrough metadata are removed before hashing; content and ordering are
         preserved. Raw prompt diagnostics are never returned or persisted.
         """
-        snapshot = self.configuration_snapshot(workspace)
+        snapshot = self.configuration_snapshot(workspace, codex_version=profile.version)
         if snapshot["unsupported_native_context"]:
             return snapshot
         if not profile.supported:
@@ -552,7 +653,8 @@ class CodexNativeAdapter:
             snapshot["sha256"] = canonical_digest(payload)
             return snapshot
         argv = [
-            profile.executable, "debug", "prompt-input",
+            profile.executable, "--disable", "plugins", "--disable", "remote_plugin",
+            "debug", "prompt-input",
             "--config", "skills.bundled.enabled=false",
             "--config", "skills.include_instructions=false",
         ]
@@ -624,6 +726,7 @@ class CodexNativeAdapter:
     def invocation_arguments(workspace: Path) -> list[str]:
         """Return the fixed, reviewed Codex arguments excluding executable and prompt."""
         return [
+            "--disable", "plugins", "--disable", "remote_plugin",
             "--strict-config", "--config", "skills.bundled.enabled=false",
             "--config", "skills.include_instructions=false", "--sandbox", "workspace-write",
             "--ask-for-approval", "on-request", "--cd", str(workspace),

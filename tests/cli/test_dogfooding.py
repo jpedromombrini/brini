@@ -22,7 +22,7 @@ def _mock_temp_checkout_git_inventory(monkeypatch):
 
 def test_only_files_from_published_head_can_become_project_context():
     assert _PUBLIC_HEAD_SOURCE("scripts/bach.py") is True
-    assert _PUBLIC_HEAD_SOURCE("docs/plans/DF-01-BRINI-DOCTOR.md") is False
+    assert _PUBLIC_HEAD_SOURCE("docs/plans/DF-01-BRINI-DOCTOR.md") is True
 
 
 def test_descriptor_symlink_is_rejected_even_when_target_is_inside_checkout(tmp_path, monkeypatch):
