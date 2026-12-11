@@ -12,6 +12,7 @@ import fcntl
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import signal
@@ -20,7 +21,9 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from contextlib import ExitStack, contextmanager
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterator
 
@@ -35,14 +38,23 @@ from adapters.codex.adapter import (  # noqa: E402
     canonical_digest,
     file_sha256,
 )
-from adapters.generic.adapter import (  # noqa: E402
-    AdapterError,
-    ContextConfiguration,
-    GenericAdapter,
-)
-from state import AuthorizationUnavailable, StateError, StateReducer, StateStore  # noqa: E402
-from contracts import ContractRegistry  # noqa: E402
 
+# Keep the diagnostic available when runtime dependencies are incomplete.
+try:
+    from adapters.generic.adapter import (  # noqa: E402
+        AdapterError, ContextConfiguration, GenericAdapter,
+    )
+    from state import (  # noqa: E402
+        AuthorizationUnavailable, StateError, StateReducer, StateStore,
+    )
+    from contracts import ContractRegistry, load_yaml_text  # noqa: E402
+except ImportError:
+    AdapterError = AuthorizationUnavailable = StateError = None
+    ContextConfiguration = GenericAdapter = None
+    StateReducer = StateStore = ContractRegistry = load_yaml_text = None
+    _RUNTIME_ERRORS = ()
+else:
+    _RUNTIME_ERRORS = (AdapterError, AuthorizationUnavailable, StateError)
 
 FIXTURE_DESCRIPTOR = ROOT / "tests" / "fixtures" / "e0.7" / "codex-demand.json"
 def default_state_root() -> Path:
@@ -50,10 +62,15 @@ def default_state_root() -> Path:
     home = Path.home()
     brini_root = home / ".local" / "state" / "brini" / "e07"
     legacy_root = home / ".local" / "state" / "bach" / "e07"
-    if brini_root.exists() or brini_root.is_symlink():
-        return brini_root
-    if legacy_root.exists():
-        return legacy_root
+    for candidate in (brini_root, legacy_root):
+        try:
+            candidate.lstat()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            # Preserve the candidate so the command can report the access problem.
+            pass
+        return candidate
     return brini_root
 
 
@@ -1487,10 +1504,219 @@ def command_review(args: argparse.Namespace, state_root: Path, *, input_fn=input
         return 0 if accepted else 3
 
 
+def _doctor_python(requirement: str) -> tuple[str, str]:
+    measured = platform.python_version()
+    minimum = re.fullmatch(r">=(\d+)\.(\d+)", requirement)
+    if minimum is None:
+        return "FAIL", f"Python {measured}. Review requires-python in pyproject.toml."
+    if sys.version_info < (*map(int, minimum.groups()), 0, "final", 0):
+        return "FAIL", f"Python {measured} is unsupported ({requirement}); select a compatible interpreter."
+    # Published lock matrix in requirements/README.md.
+    if (measured, platform.python_implementation(), platform.system(), platform.machine()) == (
+        "3.14.10", "CPython", "Linux", "x86_64",
+    ):
+        return "PASS", f"Python {measured} matches the validated Linux x86_64 target."
+    return "WARNING", (
+        f"Python {measured} meets {requirement}; this interpreter or platform is unvalidated. "
+        "Use CPython 3.14.10 on Linux x86_64 to match the published matrix."
+    )
+
+
+def _doctor_packages(requirements: list[str], *, development: bool = False) -> tuple[str, str]:
+    lock = "development" if development else "runtime"
+    problem_status = "WARNING" if development else "FAIL"
+    remediation = f"Use an environment prepared from the {lock} lock."
+    try:
+        from packaging.requirements import InvalidRequirement, Requirement
+        from packaging.version import InvalidVersion, Version
+    except ImportError:
+        return (
+            problem_status,
+            "Cannot check dependency versions because packaging cannot be imported. "
+            "Use an environment prepared from the runtime lock.",
+        )
+
+    installed = []
+    missing = []
+    problems = []
+    for expression in requirements:
+        try:
+            requirement = Requirement(expression)
+        except InvalidRequirement:
+            return "FAIL", f"Invalid dependency requirement {expression!r}; correct it in pyproject.toml."
+        if requirement.marker is not None and not requirement.marker.evaluate():
+            continue
+        package = requirement.name
+        try:
+            installed_version = version(package)
+        except PackageNotFoundError:
+            missing.append(package)
+            continue
+        installed.append(f"{package} {installed_version}")
+        try:
+            parsed_version = Version(installed_version)
+        except InvalidVersion:
+            problems.append(f"{package} has invalid installed version {installed_version!r}.")
+            continue
+        if not requirement.specifier.contains(parsed_version):
+            problems.append(f"{package} {installed_version} does not satisfy {requirement.specifier}.")
+    measured = "Installed: " + (", ".join(installed) or "none") + "."
+    if missing:
+        problems.append(f"Missing {', '.join(missing)}.")
+    if problems:
+        return problem_status, " ".join([measured, *problems, remediation])
+    if not development and ContractRegistry is None:
+        return "FAIL", f"{measured} Runtime imports failed; check the locked environment and transitive dependencies."
+    return "PASS", measured
+
+
+def _doctor_state(path: Path) -> tuple[str, str]:
+    try:
+        if path.absolute().resolve(strict=False) != path.absolute():
+            return "FAIL", "State path uses a symlink or traversal; select a direct private directory with --state-root."
+        _private_directory(path, create=False)
+        if not os.access(path, os.R_OK | os.W_OK | os.X_OK):
+            return "FAIL", "State directory is inaccessible; check owner read, write, and search permissions."
+    except FileNotFoundError:
+        return "WARNING", "State directory is missing; prepare an authorized demand to initialize it."
+    except CliError:
+        return "FAIL", "State path is unsafe; select an owner-controlled directory with mode 0700."
+    except (OSError, RuntimeError):
+        return "FAIL", "State path is inaccessible or unsafe; check the directory and its parents."
+    return "PASS", "State directory is private and accessible."
+
+
+def _doctor_codex_home() -> Path:
+    configured = os.environ.get("CODEX_HOME")
+    return Path(configured).expanduser() if configured else CodexNativeAdapter.default_config_home()
+
+
+def _doctor_codex_auth(home: Path) -> tuple[str, str]:
+    try:
+        info = (home / "auth.json").lstat()
+    except FileNotFoundError:
+        return "NOT AVAILABLE", "No auth.json metadata found; verify the intended Codex credential store separately."
+    except OSError:
+        return "WARNING", "Credential metadata is inaccessible; check Codex home access."
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        return "WARNING", "auth.json is not a single-link regular file; verify the credential store separately."
+    if info.st_uid != os.getuid() or info.st_mode & 0o077 or not info.st_size:
+        return "WARNING", "auth.json metadata shows an empty or non-private file; review the credential store separately."
+    return "PASS", "auth.json is present (metadata only); verify session validity separately if needed."
+
+
+def _doctor_codex_config(home: Path) -> tuple[str, str]:
+    if not os.environ.get("CODEX_HOME"):
+        return "WARNING", "CODEX_HOME is unset; select the dedicated Brini or compatible Bach home for Assisted Direct."
+    try:
+        _private_directory(home, create=False)
+        allowed_homes = (
+            Path.home() / CodexNativeAdapter.BRINI_CONFIG_HOME_RELATIVE,
+            Path.home() / CodexNativeAdapter.LEGACY_CONFIG_HOME_RELATIVE,
+        )
+        if home not in allowed_homes or home.resolve(strict=True) != home:
+            return "WARNING", "Select the dedicated Brini or compatible Bach CODEX_HOME for Assisted Direct."
+        # Open only config.toml and reject aliases to other files, including credentials.
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        with os.fdopen(os.open(home / "config.toml", flags), "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                return "WARNING", "Use a single-link regular config.toml in the dedicated Codex home."
+            if info.st_uid != os.getuid() or info.st_mode & 0o077:
+                return "WARNING", "Check ownership and private permissions on Codex config.toml."
+            config = tomllib.load(stream)
+    except FileNotFoundError:
+        return "NOT AVAILABLE", "Dedicated Codex home or config.toml is missing; check CODEX_HOME."
+    except (CliError, OSError, ValueError):
+        return "WARNING", "Check that the Codex home is private and config.toml is readable, regular, and valid TOML."
+    if config.get("approval_policy") != "on-request" or config.get("sandbox_mode") != "workspace-write":
+        return "WARNING", "Review config.toml for on-request approval and workspace-write sandbox settings."
+    return "PASS", "Private config.toml has on-request approval and workspace-write sandbox settings; review the native configuration before running a demand."
+
+
+def command_doctor(state_root: Path) -> int:
+    checks = {}
+    try:
+        project = tomllib.loads(_read_safe_project_bytes("pyproject.toml").decode("utf-8"))["project"]
+        requires_python = project["requires-python"]
+        runtime = project["dependencies"]
+        development = project["optional-dependencies"]["development"]
+        if not isinstance(requires_python, str) or not all(
+            isinstance(group, list) and all(isinstance(item, str) for item in group)
+            for group in (runtime, development)
+        ):
+            raise ValueError("invalid project dependency declarations")
+    except (CliError, OSError, ValueError, KeyError, TypeError):
+        checks["Python"] = ("FAIL", f"Python {platform.python_version()}; restore readable dependency declarations in pyproject.toml.")
+        checks["Runtime dependencies"] = checks["Development dependencies"] = (
+            "NOT AVAILABLE", "Restore pyproject.toml to check installed dependency versions."
+        )
+    else:
+        checks["Python"] = _doctor_python(requires_python)
+        checks["Runtime dependencies"] = _doctor_packages(runtime)
+        checks["Development dependencies"] = _doctor_packages(development, development=True)
+
+    for project_id in ("brini", "bach"):
+        filename = f"{project_id}.yaml"
+        if load_yaml_text is None:
+            checks[filename] = ("NOT AVAILABLE", f"Restore runtime dependencies to parse {filename}.")
+            continue
+        try:
+            data = load_yaml_text(_read_safe_project_bytes(filename).decode("utf-8"), source=filename)
+            if not isinstance(data, dict) or data.get("id") != project_id:
+                raise ValueError("invalid project identity")
+        except (CliError, OSError, ValueError):
+            checks[filename] = ("FAIL", f"Restore readable {filename} with project id {project_id}.")
+        else:
+            checks[filename] = ("PASS", f"Parsed {filename} for project {project_id}.")
+
+    if ContractRegistry is None:
+        checks["Contract registry"] = ("NOT AVAILABLE", "Restore runtime dependencies to validate the local registry.")
+    else:
+        try:
+            registry = ContractRegistry(_safe_source_file("contracts/registry.json"))
+        except (CliError, OSError, ValueError, KeyError, TypeError, RuntimeError):
+            checks["Contract registry"] = ("FAIL", "Restore contracts/registry.json and the matching local schemas.")
+        else:
+            checks["Contract registry"] = ("PASS", f"Validated {len(registry.entries_by_id)} canonical schemas and the local registry.")
+
+    checks["State directory"] = _doctor_state(state_root)
+    try:
+        profile = CodexNativeAdapter().inspect()
+    except (CodexAdapterError, OSError, ValueError):
+        checks["Executors"] = ("NOT AVAILABLE", "Codex could not be inspected; check the local executable on PATH.")
+        checks["Codex capabilities"] = ("NOT AVAILABLE", "Restore local Codex version and help inspection.")
+    else:
+        checks["Executors"] = ("PASS" if profile.supported else "WARNING",
+                               f"Codex {profile.version} found; use `executor inspect codex` for profile details.")
+        capabilities = ", ".join(profile.capabilities) or "none"
+        if profile.supported:
+            checks["Codex capabilities"] = ("PASS", f"Required interactive options are exposed: {capabilities}.")
+        else:
+            checks["Codex capabilities"] = ("WARNING", f"Observed: {capabilities}. Review missing options or routing overrides with `executor inspect codex`.")
+
+    try:
+        home = _doctor_codex_home()
+    except (OSError, RuntimeError):
+        checks["Codex authentication"] = ("NOT AVAILABLE", "Check the Codex home path to inspect credential metadata.")
+        checks["Codex configuration"] = ("WARNING", "Check CODEX_HOME and the local home directory.")
+    else:
+        checks["Codex authentication"] = _doctor_codex_auth(home)
+        checks["Codex configuration"] = _doctor_codex_config(home)
+
+    checks["Assisted Direct"] = ("PASS", "Supported by the CLI for supervised Codex demands; review local readiness checks before use.")
+    checks["Enforced"] = ("NOT AVAILABLE", "Use an environment that provides Enforced assurance if required.")
+    checks["Focused and Orchestrated"] = ("NOT AVAILABLE", "Select the Direct strategy for this CLI.")
+    for label, (status, message) in checks.items():
+        print(f"{status} {label}: {message}")
+    return int(any(status == "FAIL" for status, _ in checks.values()))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="brini", description="Vendor-agnostic AI engineering framework — supervised local CLI.")
     parser.add_argument("--state-root", type=Path, default=default_state_root(), help="private persistent state directory (prefers ~/.local/state/brini/e07; reuses existing ~/.local/state/bach/e07)")
     commands = parser.add_subparsers(dest="group", required=True)
+    commands.add_parser("doctor", help="report read-only local development diagnostics")
     executor = commands.add_parser("executor", help="inspect a locally installed executor without invoking a model")
     executor_sub = executor.add_subparsers(dest="executor_action", required=True)
     inspect = executor_sub.add_parser("inspect", help="inspect executable identity and locally exposed capabilities")
@@ -1520,6 +1746,13 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.group == "doctor":
+            try:
+                state_root = args.state_root.expanduser()
+            except RuntimeError:
+                # Leave the unresolvable spelling for the state diagnostic.
+                state_root = args.state_root
+            return command_doctor(state_root)
         state_root = Path(args.state_root).expanduser()
         if args.group == "executor":
             profile = CodexNativeAdapter().inspect()
@@ -1532,6 +1765,8 @@ def main(argv: list[str] | None = None) -> int:
                 for limitation in profile.limitations:
                     print(f"Limitation: {limitation}")
             return 0 if profile.supported else 3
+        if not _RUNTIME_ERRORS:
+            raise CliError("runtime dependencies could not be imported; run `brini doctor`")
         if args.demand_action == "prepare":
             if args.descriptor is None and args.fixture.resolve(strict=True) != FIXTURE_DESCRIPTOR.resolve(strict=True):
                 raise CliError("only the approved synthetic E0.7 descriptor is supported")
@@ -1547,7 +1782,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.demand_action == "review":
             return command_review(args, state_root)
         raise CliError("unsupported command")
-    except (CliError, AdapterError, CodexAdapterError, AuthorizationUnavailable, StateError, OSError, ValueError) as exc:
+    except (CliError, CodexAdapterError, OSError, ValueError, *_RUNTIME_ERRORS) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 3
 

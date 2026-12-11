@@ -6,6 +6,16 @@ This guide establishes the Brini local Python development environment. It does n
 
 The minimum targeted Python is 3.12. Python 3.12, 3.13, and 3.14 are target matrix entries, not automatically verified support. This E0.1 run validates Python 3.14.10 on Linux x86_64. Python 3.12 and 3.13 interpreters and lock files are not available in this environment and remain pending. Native Windows, macOS, network filesystems, and Windows-mounted WSL filesystems are not claimed as supported.
 
+## Diagnose a local checkout
+
+Run `./brini doctor` from the checkout. To inspect a different state directory, run `./brini --state-root /path/to/state doctor`.
+
+Doctor reports the measured Python version against `pyproject.toml` and the lock matrix, and shows installed runtime package versions and development-only pytest separately. It parses `brini.yaml` and `bach.yaml`, validates the local contract registry and schemas, and checks state directory access and permissions without creating state.
+
+Codex discovery uses local version and help probes. Credential reporting uses `auth.json` metadata only. A present file does not verify a login or session. Doctor checks the dedicated Codex home and the approval and sandbox settings in its `config.toml`. The demand workflow performs its own native configuration review before any transfer. Assisted Direct is the CLI's supported mode. Enforced, Focused, and Orchestrated are unavailable.
+
+Each line starts with `PASS`, `WARNING`, `FAIL`, or `NOT AVAILABLE`. Doctor exits with 0 when no check fails, 1 when any check fails, and 2 for invalid command usage. Doctor does not install packages, authenticate, update configuration or state, invoke a model, or transfer context.
+
 ## Create the isolated environment
 
 Select an installed target interpreter. The current validated environment uses Python 3.14:
