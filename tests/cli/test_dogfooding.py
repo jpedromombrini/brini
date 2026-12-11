@@ -134,6 +134,223 @@ def test_project_demand_materializes_exact_allowlist_and_keeps_checkout_unchange
     assert record["workspace_baseline"] == bach._workspace_snapshot(workspace)
 
 
+def test_derived_baseline_descriptor_must_match_explicit_artifact_allowlist(tmp_path, monkeypatch):
+    project_root = tmp_path / "checkout"
+    descriptor_path = _project_descriptor(project_root, bach.ROOT)
+    descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
+    artifact = next(item for item in descriptor["workspace_files"] if item["path"] == "output.txt")
+    artifact["mode"] = "baseline"
+    artifact["sha256"] = hashlib.sha256(b"reviewed baseline\n").hexdigest()
+    descriptor["baseline"] = {
+        "demand_id": "BRINI-DF-ORIGINAL",
+        "result_sha256": "a" * 64,
+        "artifacts": [{"path": "output.txt", "sha256": artifact["sha256"]}],
+    }
+    bach._validate_project_descriptor(descriptor)
+
+    descriptor["baseline"]["artifacts"][0]["path"] = "../outside.txt"
+    with pytest.raises(bach.CliError, match="traversal"):
+        bach._validate_project_descriptor(descriptor)
+
+    descriptor["baseline"]["artifacts"][0]["path"] = "output.txt"
+    descriptor["baseline"]["artifacts"][0]["sha256"] = "b" * 64
+    with pytest.raises(bach.CliError, match="exactly match|digests differ"):
+        bach._validate_project_descriptor(descriptor)
+
+
+def test_derived_baseline_materializes_only_verified_source_bytes(tmp_path, monkeypatch):
+    project_root = tmp_path / "checkout"
+    descriptor_path = _project_descriptor(project_root, bach.ROOT)
+    descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
+    baseline_bytes = b"reviewed baseline\n"
+    baseline_digest = hashlib.sha256(baseline_bytes).hexdigest()
+    artifact = next(item for item in descriptor["workspace_files"] if item["path"] == "output.txt")
+    artifact.update({"mode": "baseline", "sha256": baseline_digest})
+    descriptor["baseline"] = {
+        "demand_id": "BRINI-DF-ORIGINAL",
+        "result_sha256": "a" * 64,
+        "artifacts": [{"path": "output.txt", "sha256": baseline_digest}],
+    }
+    monkeypatch.setattr(bach, "ROOT", project_root)
+    workspace = tmp_path / "dedicated-workspace"
+
+    baseline = bach._materialize_project_workspace(
+        descriptor, workspace, {"output.txt": (baseline_bytes, 0o600)},
+    )
+
+    assert (workspace / "output.txt").read_bytes() == baseline_bytes
+    assert baseline["output.txt"] == baseline_digest
+    assert stat.S_IMODE((workspace / "output.txt").stat().st_mode) == 0o600
+    with pytest.raises(bach.CliError, match="digest or size"):
+        bach._materialize_project_workspace(
+            descriptor, tmp_path / "tampered-workspace", {"output.txt": (b"tampered\n", 0o600)},
+        )
+
+
+def test_derived_baseline_requires_its_persistent_source_state_root():
+    descriptor = {
+        "baseline": {"demand_id": "BRINI-DF-ORIGINAL", "result_sha256": "a" * 64, "artifacts": []},
+    }
+    with pytest.raises(bach.CliError, match="requires --baseline-state-root"):
+        bach._load_derived_baseline(descriptor, None)
+
+
+def test_derived_baseline_metadata_size_is_bounded_before_json_decode(tmp_path):
+    metadata = tmp_path / "record.json"
+    with metadata.open("wb") as stream:
+        stream.truncate(bach._MAX_PRIVATE_JSON_BYTES + 1)
+    metadata.chmod(0o600)
+
+    with pytest.raises(bach.CliError, match="bounded metadata size"):
+        bach._read_private_json(metadata, "derived baseline run record")
+
+
+def test_derived_baseline_artifact_size_is_bounded_before_read(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(mode=0o700)
+    artifact = workspace / "artifact.bin"
+    with artifact.open("wb") as stream:
+        stream.truncate(bach._MAX_DERIVED_ARTIFACT_BYTES + 1)
+    artifact.chmod(0o600)
+
+    with pytest.raises(bach.CliError, match="bounded file size"):
+        bach._read_private_workspace_file(workspace, "artifact.bin")
+
+
+def _verified_baseline_source(tmp_path, monkeypatch):
+    source_id = "BRINI-DF-ORIGINAL"
+    result_digest = "c" * 64
+    artifact_data = b"reviewed output\n"
+    artifact_digest = hashlib.sha256(artifact_data).hexdigest()
+    home = tmp_path / "home"
+    demand_root = home / ".local/state/brini/demands" / source_id
+    state_root = demand_root / "state-unit"
+    source_dir = state_root / source_id
+    runs_dir = state_root / "runs"
+    workspace = demand_root / "workspace-unit"
+    for directory in (home, demand_root, state_root, source_dir, runs_dir, workspace):
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        directory.chmod(0o700)
+    monkeypatch.setattr(Path, "home", staticmethod(lambda: home))
+    artifact = workspace / "artifact.txt"
+    artifact.write_bytes(artifact_data)
+    artifact.chmod(0o600)
+
+    events = []
+    def append(event_type, payload):
+        revision = len(events) + 1
+        payload = {**payload, "authorization_kind": "assisted_procedural"}
+        event = {
+            "schema_version": "4.0.0", "event_id": f"EVT-{revision}",
+            "operation_id": f"OP-{revision}", "demand_id": source_id,
+            "revision": revision, "previous_revision": revision - 1,
+            "event_type": event_type, "payload": payload,
+            "created_at": "2026-12-10T12:00:00Z",
+        }
+        events.append(event)
+        return bach.StateStore(state_root, source_id).append(event, expected_revision=revision - 1)["state"]
+
+    state = append("demand_created", {
+        "demand_sha256": "a" * 64,
+        "demand_schema_id": "urn:uuid:e8c5f2b8-b5bb-4974-9110-761690d2edb6",
+        "delegation_limits": {
+            "max_simultaneous_agent_executions": 1, "max_delegation_depth": 2,
+            "max_delegations_per_demand": 5, "justification_required": True,
+        },
+        "initial_status": "created", "assurance_mode": "assisted",
+    })
+    state = append("demand_status_transition", {"from_status": "created", "to_status": "planning"})
+    state = append("root_execution_established", {"root_execution_id": "EXEC-ROOT", "execution_sha256": "b" * 64})
+    state = append("assisted_checkpoint_recorded", {
+        "checkpoint_type": "execution_start", "execution_id": "EXEC-ROOT", "attempt_number": 1,
+        "action_scope_sha256": "d" * 64, "artifact_manifest_sha256": "e" * 64,
+        "supervisor_ref": "test-supervisor",
+    })
+    state = append("demand_status_transition", {"from_status": "planning", "to_status": "in_progress"})
+    state = append("execution_attempt_recorded", {
+        "task_id": "TASK-1", "execution_id": "EXEC-ROOT", "attempt_number": 1,
+        "execution_sha256": "b" * 64,
+    })
+    state = append("execution_attempt_finished", {
+        "execution_id": "EXEC-ROOT", "attempt_number": 1,
+        "execution_outcome": "completed", "result_sha256": result_digest,
+    })
+    state = append("demand_status_transition", {"from_status": "in_progress", "to_status": "in_review"})
+    state = append("demand_status_transition", {"from_status": "in_review", "to_status": "awaiting_acceptance"})
+    state = append("demand_status_transition", {"from_status": "awaiting_acceptance", "to_status": "changes_requested"})
+
+    artifacts = [{"path": "artifact.txt", "sha256": artifact_digest}]
+    source_descriptor = {
+        "demand": {"demand_id": source_id}, "task": {"expected_artifacts": ["artifact.txt"]},
+    }
+    descriptor_digest = "f" * 64
+    monkeypatch.setattr(
+        bach, "_load_descriptor_snapshot",
+        lambda _path: (source_descriptor, tmp_path / "source.json", descriptor_digest),
+    )
+    (source_dir / "state.json").chmod(0o600)
+    record = {
+        "phase": "changes_requested", "review_decision": "rejected",
+        "collected_result_sha256": result_digest,
+        "descriptor_path": str(tmp_path / "source.json"), "descriptor_sha256": descriptor_digest,
+        "workspace_baseline": {"artifact.txt": hashlib.sha256(b"original\n").hexdigest()},
+        "artifact_manifest": artifacts, "review_manifest_sha256": bach.canonical_digest(artifacts),
+    }
+    run_record = runs_dir / f"{source_id}.json"
+    run_record.write_text(json.dumps(record), encoding="utf-8")
+    run_record.chmod(0o600)
+    for lock_path in (runs_dir / f".{source_id}.lock", source_dir / ".demand.lock"):
+        lock_path.touch(mode=0o600)
+        lock_path.chmod(0o600)
+
+    descriptor = {"baseline": {"demand_id": source_id, "result_sha256": result_digest, "artifacts": artifacts}}
+    return descriptor, state_root, artifact_data, artifact_digest, record, run_record, source_dir
+
+
+def test_derived_baseline_verifies_persistent_result_journal_and_workspace(tmp_path, monkeypatch):
+    descriptor, state_root, artifact_data, artifact_digest, *_ = _verified_baseline_source(tmp_path, monkeypatch)
+
+    files, provenance = bach._load_derived_baseline(descriptor, state_root)
+
+    assert files == {"artifact.txt": (artifact_data, 0o600)}
+    assert provenance["source_result_sha256"] == descriptor["baseline"]["result_sha256"]
+    assert provenance["artifacts"] == [{"path": "artifact.txt", "sha256": artifact_digest, "bytes": len(artifact_data)}]
+
+
+@pytest.mark.parametrize("tamper", ["journal", "snapshot", "review_manifest", "workspace"])
+def test_derived_baseline_rejects_tampered_persistent_source(tmp_path, monkeypatch, tamper):
+    descriptor, state_root, _data, _digest, record, run_record, source_dir = _verified_baseline_source(tmp_path, monkeypatch)
+    if tamper == "journal":
+        with (source_dir / "events.jsonl").open("ab") as stream:
+            stream.write(b"not-json\n")
+    elif tamper == "snapshot":
+        snapshot = source_dir / "state.json"
+        value = json.loads(snapshot.read_text(encoding="utf-8"))
+        value["revision"] += 1
+        snapshot.write_text(json.dumps(value), encoding="utf-8")
+        snapshot.chmod(0o600)
+    elif tamper == "review_manifest":
+        record["review_manifest_sha256"] = "0" * 64
+        run_record.write_text(json.dumps(record), encoding="utf-8")
+        run_record.chmod(0o600)
+    else:
+        (state_root.parent / "workspace-unit" / "artifact.txt").write_bytes(b"tampered\n")
+        (state_root.parent / "workspace-unit" / "artifact.txt").chmod(0o600)
+
+    with pytest.raises(bach.CliError):
+        bach._load_derived_baseline(descriptor, state_root)
+
+
+def test_prepare_cli_accepts_explicit_baseline_state_root():
+    args = bach.build_parser().parse_args([
+        "demand", "prepare", "--descriptor", "demands/correction.json",
+        "--baseline-state-root", "/home/operator/.local/state/brini/demands/original/state-1",
+        "--workspace", "/tmp/dedicated", "--assurance", "assisted", "--strategy", "direct",
+    ])
+
+    assert str(args.baseline_state_root).endswith("/state-1")
+
+
 def test_non_artifact_permission_change_blocks_the_project_workspace(tmp_path, monkeypatch):
     original_root = bach.ROOT
     project_root = tmp_path / "public-checkout"
@@ -241,8 +458,8 @@ def test_descriptor_change_during_workspace_preparation_discards_workspace(tmp_p
     monkeypatch.setattr(bach, "ROOT", project_root)
     materialize = bach._materialize_project_workspace
 
-    def mutate_descriptor(descriptor, workspace):
-        baseline = materialize(descriptor, workspace)
+    def mutate_descriptor(descriptor, workspace, derived_files=None):
+        baseline = materialize(descriptor, workspace, derived_files)
         descriptor_path.write_text(descriptor_path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
         return baseline
 

@@ -20,7 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterator
 
@@ -40,7 +40,7 @@ from adapters.generic.adapter import (  # noqa: E402
     ContextConfiguration,
     GenericAdapter,
 )
-from state import AuthorizationUnavailable, StateError, StateStore  # noqa: E402
+from state import AuthorizationUnavailable, StateError, StateReducer, StateStore  # noqa: E402
 from contracts import ContractRegistry  # noqa: E402
 
 
@@ -65,6 +65,8 @@ _NEGATIVE_GUARD = re.compile(r"request\s*\.\s*Quantity\s*(?:<=\s*0|<\s*1)")
 _PRIVATE_PATH_PARTS = {".git", ".aws", ".codex", ".venv", ".local", ".bach", "private", "evidence", "qualification", "qualifications", "credentials"}
 _MAX_PROJECT_WORKSPACE_FILES = 256
 _MAX_PROJECT_WORKSPACE_BYTES = 32 * 1024 * 1024
+_MAX_PRIVATE_JSON_BYTES = 4 * 1024 * 1024
+_MAX_DERIVED_ARTIFACT_BYTES = 8 * 1024 * 1024
 
 
 class CliError(RuntimeError):
@@ -207,8 +209,29 @@ def _relative_project_path(value: Any) -> str:
 
 def _validate_project_descriptor(descriptor: dict[str, Any]) -> None:
     required = {"demand_format_version", "demand", "task", "workspace_files", "context", "validation"}
-    if set(descriptor) != required:
+    if not required <= set(descriptor) or set(descriptor) - (required | {"baseline"}):
         raise CliError("project demand descriptor has missing or unsupported fields")
+    derived_baseline = descriptor.get("baseline")
+    if derived_baseline is not None:
+        if not isinstance(derived_baseline, dict) or set(derived_baseline) != {"demand_id", "result_sha256", "artifacts"}:
+            raise CliError("derived baseline must identify one prior demand result and its artifacts")
+        source_id = derived_baseline.get("demand_id")
+        result_sha256 = derived_baseline.get("result_sha256")
+        artifacts = derived_baseline.get("artifacts")
+        if not isinstance(source_id, str) or not _ID.fullmatch(source_id):
+            raise CliError("derived baseline demand identifier is invalid")
+        if not isinstance(result_sha256, str) or not re.fullmatch(r"[a-f0-9]{64}", result_sha256):
+            raise CliError("derived baseline result digest is invalid")
+        if not isinstance(artifacts, list) or not artifacts:
+            raise CliError("derived baseline must list its collected artifacts explicitly")
+        seen_baseline_paths: set[str] = set()
+        for artifact in artifacts:
+            if not isinstance(artifact, dict) or set(artifact) != {"path", "sha256"}:
+                raise CliError("derived baseline artifacts require only a path and SHA-256")
+            artifact_path = _relative_project_path(artifact["path"])
+            if artifact_path in seen_baseline_paths or not isinstance(artifact["sha256"], str) or not re.fullmatch(r"[a-f0-9]{64}", artifact["sha256"]):
+                raise CliError("derived baseline artifact paths and digests must be unique and valid")
+            seen_baseline_paths.add(artifact_path)
     if not isinstance(descriptor["demand"], dict) or not isinstance(descriptor["task"], dict):
         raise CliError("project demand and task must be objects")
     registry = ContractRegistry()
@@ -227,15 +250,26 @@ def _validate_project_descriptor(descriptor: dict[str, Any]) -> None:
         if not isinstance(item, dict) or set(item) not in ({"path", "mode", "sha256"}, {"path", "mode"}):
             raise CliError("workspace file entries must declare path, mode, and a source digest when copied")
         item_path = _relative_project_path(item.get("path"))
-        if item.get("mode") not in {"copy", "empty"}:
-            raise CliError("workspace file mode must be copy or empty")
-        if item["mode"] == "copy" and (not isinstance(item.get("sha256"), str) or not re.fullmatch(r"[a-f0-9]{64}", item["sha256"])):
-            raise CliError("copied workspace files require a lowercase SHA-256 digest")
+        if item.get("mode") not in {"copy", "empty", "baseline"}:
+            raise CliError("workspace file mode must be copy, empty, or baseline")
+        if item["mode"] in {"copy", "baseline"} and (not isinstance(item.get("sha256"), str) or not re.fullmatch(r"[a-f0-9]{64}", item["sha256"])):
+            raise CliError("copied and derived workspace files require a lowercase SHA-256 digest")
         if item["mode"] == "empty" and "sha256" in item:
             raise CliError("empty workspace files cannot declare a source digest")
         file_paths.append(item_path)
     if len(file_paths) != len(set(file_paths)):
         raise CliError("workspace file allowlist contains duplicate paths")
+    baseline_paths = {item["path"] for item in files if item["mode"] == "baseline"}
+    if baseline_paths:
+        if derived_baseline is None:
+            raise CliError("baseline workspace files require an explicit derived-baseline reference")
+        declared_baselines = {item["path"]: item["sha256"] for item in derived_baseline["artifacts"]}
+        if baseline_paths != set(declared_baselines):
+            raise CliError("derived baseline files must exactly match its referenced artifact manifest")
+        if any(next(item for item in files if item["path"] == path)["sha256"] != declared_baselines[path] for path in baseline_paths):
+            raise CliError("derived baseline file digests differ from the referenced artifact manifest")
+    elif derived_baseline is not None:
+        raise CliError("a derived-baseline reference must materialize every referenced artifact")
     context = descriptor["context"]
     context_fields = {
         "policy_revision", "skill_catalog", "sources", "classifications", "mandatory_prohibitions",
@@ -368,7 +402,267 @@ def _read_safe_project_bytes(relative: str) -> bytes:
     return _read_safe_project_file(relative)[0]
 
 
-def _materialize_project_workspace(descriptor: dict[str, Any], workspace: Path) -> dict[str, str]:
+def _read_private_json(path: Path, label: str) -> dict[str, Any]:
+    try:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise CliError(f"{label} is not an owner-controlled private regular file")
+        if info.st_size > _MAX_PRIVATE_JSON_BYTES:
+            raise CliError(f"{label} exceeds the bounded metadata size")
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(path, flags)
+        try:
+            opened = os.fstat(fd)
+            if (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino):
+                raise CliError(f"{label} changed while being opened")
+            chunks: list[bytes] = []
+            total = 0
+            while True:
+                block = os.read(fd, min(1024 * 1024, _MAX_PRIVATE_JSON_BYTES + 1 - total))
+                if not block:
+                    break
+                chunks.append(block)
+                total += len(block)
+                if total > _MAX_PRIVATE_JSON_BYTES:
+                    raise CliError(f"{label} exceeds the bounded metadata size")
+        finally:
+            os.close(fd)
+
+        def unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            result: dict[str, Any] = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError("duplicate JSON key")
+                result[key] = value
+            return result
+
+        value = json.loads(b"".join(chunks), object_pairs_hook=unique_pairs)
+    except CliError:
+        raise
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
+        raise CliError(f"{label} is unreadable or contains invalid JSON") from None
+    if not isinstance(value, dict):
+        raise CliError(f"{label} must contain a JSON object")
+    return value
+
+
+@contextmanager
+def _existing_shared_lock(path: Path, label: str) -> Iterator[None]:
+    try:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise CliError(f"{label} is not an owner-controlled private lock file")
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except CliError:
+        raise
+    except OSError:
+        raise CliError(f"{label} is missing or cannot be opened without modification") from None
+    try:
+        opened = os.fstat(fd)
+        if (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino):
+            raise CliError(f"{label} changed while being opened")
+        fcntl.flock(fd, fcntl.LOCK_SH)
+        yield
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+
+
+def _read_private_workspace_file(workspace: Path, relative: str) -> bytes:
+    parts = PurePosixPath(_relative_project_path(relative)).parts
+    current = workspace
+    for index, part in enumerate(parts):
+        current = current / part
+        try:
+            info = current.lstat()
+        except OSError:
+            raise CliError("derived baseline artifact is missing") from None
+        if stat.S_ISLNK(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+            raise CliError("derived baseline artifact path is not private and regular")
+        if index < len(parts) - 1 and not stat.S_ISDIR(info.st_mode):
+            raise CliError("derived baseline artifact parent is not a directory")
+        if index == len(parts) - 1:
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise CliError("derived baseline artifact is not a single-link regular file")
+            if info.st_size > _MAX_DERIVED_ARTIFACT_BYTES:
+                raise CliError("derived baseline artifact exceeds the bounded file size")
+    try:
+        fd = os.open(current, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            opened = os.fstat(fd)
+            if (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino):
+                raise CliError("derived baseline artifact changed while being opened")
+            chunks: list[bytes] = []
+            total = 0
+            while True:
+                block = os.read(fd, min(1024 * 1024, _MAX_DERIVED_ARTIFACT_BYTES + 1 - total))
+                if not block:
+                    break
+                chunks.append(block)
+                total += len(block)
+                if total > _MAX_DERIVED_ARTIFACT_BYTES:
+                    raise CliError("derived baseline artifact exceeds the bounded file size")
+            return b"".join(chunks)
+        finally:
+            os.close(fd)
+    except CliError:
+        raise
+    except OSError:
+        raise CliError("derived baseline artifact cannot be opened safely") from None
+
+
+def _load_derived_baseline(
+    descriptor: dict[str, Any], source_state_root: Path | None,
+) -> tuple[dict[str, tuple[bytes, int]], dict[str, Any] | None]:
+    reference = descriptor.get("baseline")
+    if reference is None or source_state_root is None:
+        return _load_derived_baseline_under_locks(descriptor, source_state_root)
+
+    source_id = reference["demand_id"]
+    candidate_root = source_state_root.expanduser()
+    expected_parent = Path.home() / ".local" / "state" / "brini" / "demands" / source_id
+    if candidate_root.parent != expected_parent or not re.fullmatch(r"state-[A-Za-z0-9-]+", candidate_root.name):
+        return _load_derived_baseline_under_locks(descriptor, source_state_root)
+    try:
+        state_root = candidate_root.resolve(strict=True)
+        root_info = state_root.lstat()
+        if state_root != candidate_root.absolute() or not stat.S_ISDIR(root_info.st_mode) or root_info.st_uid != os.getuid() or root_info.st_mode & 0o077:
+            raise CliError("derived baseline state root is not owner-controlled and private")
+        demand_dir = state_root / source_id
+        demand_info = demand_dir.lstat()
+        if not stat.S_ISDIR(demand_info.st_mode) or demand_info.st_uid != os.getuid() or demand_info.st_mode & 0o077 or demand_dir.resolve(strict=True) != demand_dir:
+            raise CliError("derived baseline source directory is not owner-controlled and private")
+    except CliError:
+        raise
+    except OSError:
+        raise CliError("derived baseline state or workspace is missing") from None
+
+    # Match the writer's lock order and keep the run record, journal, and snapshot
+    # stable until every provenance and source-workspace check has completed.
+    with ExitStack() as locks:
+        locks.enter_context(_existing_shared_lock(state_root / "runs" / f".{source_id}.lock", "derived baseline run lock"))
+        locks.enter_context(_existing_shared_lock(demand_dir / ".demand.lock", "derived baseline journal lock"))
+        return _load_derived_baseline_under_locks(descriptor, source_state_root)
+
+
+def _load_derived_baseline_under_locks(
+    descriptor: dict[str, Any], source_state_root: Path | None,
+) -> tuple[dict[str, tuple[bytes, int]], dict[str, Any] | None]:
+    reference = descriptor.get("baseline")
+    if reference is None:
+        if source_state_root is not None:
+            raise CliError("--baseline-state-root is accepted only by a demand that declares a derived baseline")
+        return {}, None
+    if source_state_root is None:
+        raise CliError("this demand requires --baseline-state-root to verify its prior collected result")
+
+    source_id = reference["demand_id"]
+    candidate_root = source_state_root.expanduser()
+    expected_parent = Path.home() / ".local" / "state" / "brini" / "demands" / source_id
+    if (candidate_root.parent != expected_parent or not re.fullmatch(r"state-[A-Za-z0-9-]+", candidate_root.name)):
+        raise CliError("derived baseline state root must be the dedicated persistent state of its referenced demand")
+    try:
+        state_root = candidate_root.resolve(strict=True)
+        if state_root != candidate_root.absolute():
+            raise CliError("derived baseline state root cannot resolve through symlinks")
+        root_info = state_root.lstat()
+        if not stat.S_ISDIR(root_info.st_mode) or root_info.st_uid != os.getuid() or root_info.st_mode & 0o077:
+            raise CliError("derived baseline state root is not owner-controlled and private")
+        source_demand_dir = state_root / source_id
+        source_workspace = expected_parent / ("workspace-" + candidate_root.name.removeprefix("state-"))
+        for path in (source_demand_dir, source_workspace):
+            info = path.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                raise CliError("derived baseline source directories must be private real directories")
+            if path.resolve(strict=True) != path:
+                raise CliError("derived baseline source paths cannot resolve through symlinks")
+    except CliError:
+        raise
+    except OSError:
+        raise CliError("derived baseline state or workspace is missing") from None
+
+    source_record_path = state_root / "runs" / f"{source_id}.json"
+    state_snapshot_path = source_demand_dir / "state.json"
+    journal_path = source_demand_dir / "events.jsonl"
+    source_descriptor_path = Path(descriptor.get("baseline_source_descriptor", ""))
+    # The source descriptor is located from the existing private run record and
+    # must remain a repository-contained, digest-pinned project descriptor.
+    with _existing_shared_lock(state_root / "runs" / f".{source_id}.lock", "derived baseline run lock"):
+        source_record = _read_private_json(source_record_path, "derived baseline run record")
+        source_descriptor_path = Path(source_record.get("descriptor_path", ""))
+        source_descriptor, resolved_source_descriptor, source_descriptor_digest = _load_descriptor_snapshot(source_descriptor_path)
+        if source_record.get("descriptor_sha256") != source_descriptor_digest:
+            raise CliError("derived baseline source descriptor digest changed")
+        if source_descriptor.get("demand", {}).get("demand_id") != source_id:
+            raise CliError("derived baseline source descriptor identifies another demand")
+
+    if (source_record.get("phase") != "changes_requested" or source_record.get("review_decision") != "rejected"
+            or source_record.get("collected_result_sha256") != reference["result_sha256"]):
+        raise CliError("derived baseline must reference the exact collected result of a reviewed changes-requested demand")
+    if source_descriptor.get("task", {}).get("expected_artifacts") != [item["path"] for item in reference["artifacts"]]:
+        raise CliError("derived baseline artifact list is incompatible with the source demand descriptor")
+
+    store = StateStore(state_root, source_id)
+    with _existing_shared_lock(source_demand_dir / ".demand.lock", "derived baseline journal lock"):
+        try:
+            dir_fd = os.open(source_demand_dir, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
+            try:
+                events, journal_exists = store._read_journal(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except (OSError, StateError) as exc:
+            raise CliError(f"derived baseline journal could not be verified: {exc}") from None
+        if not journal_exists or not events:
+            raise CliError("derived baseline source has no authoritative journal")
+        try:
+            reduced = StateReducer(store.registry).reduce(events, source_id)
+        except Exception as exc:
+            raise CliError(f"derived baseline journal failed validation: {exc}") from None
+        snapshot = _read_private_json(state_snapshot_path, "derived baseline state snapshot")
+        if reduced != snapshot or reduced is None or reduced.get("status") != "changes_requested":
+            raise CliError("derived baseline journal and state snapshot do not agree on a reviewed result")
+        if not any(item.get("result_sha256") == reference["result_sha256"] for item in reduced.get("execution_attempts", [])):
+            raise CliError("derived baseline result is absent from the authoritative source journal")
+
+    source_baseline = source_record.get("workspace_baseline")
+    collected = source_record.get("artifact_manifest")
+    if not isinstance(source_baseline, dict) or not isinstance(collected, list):
+        raise CliError("derived baseline source has no complete workspace and artifact manifests")
+    expected_artifacts = {item["path"]: item["sha256"] for item in reference["artifacts"]}
+    collected_artifacts = {item.get("path"): item.get("sha256") for item in collected if isinstance(item, dict)}
+    if collected_artifacts != expected_artifacts:
+        raise CliError("derived baseline collected artifact hashes do not match the new descriptor")
+    source_manifest_digest = canonical_digest(collected)
+    if source_record.get("review_manifest_sha256") != source_manifest_digest:
+        raise CliError("derived baseline artifact manifest differs from its recorded human review")
+    actual_snapshot = _workspace_snapshot(source_workspace)
+    if set(actual_snapshot) != set(source_baseline):
+        raise CliError("derived baseline source workspace inventory changed")
+    changed = {path: digest for path, digest in actual_snapshot.items() if source_baseline[path] != digest}
+    if changed != expected_artifacts:
+        raise CliError("derived baseline source workspace contains changes outside its collected result")
+    baseline_files: dict[str, tuple[bytes, int]] = {}
+    for relative, expected_digest in expected_artifacts.items():
+        data = _read_private_workspace_file(source_workspace, relative)
+        if hashlib.sha256(data).hexdigest() != expected_digest:
+            raise CliError(f"derived baseline artifact hash mismatch: {relative}")
+        baseline_files[relative] = (data, 0o600)
+    provenance = {
+        "source_demand_id": source_id,
+        "source_result_sha256": reference["result_sha256"],
+        "source_descriptor_sha256": source_descriptor_digest,
+        "source_state_root": str(state_root),
+        "source_workspace": str(source_workspace),
+        "artifacts": [{"path": path, "sha256": digest, "bytes": len(baseline_files[path][0])} for path, digest in sorted(expected_artifacts.items())],
+    }
+    return baseline_files, provenance
+
+
+def _materialize_project_workspace(
+    descriptor: dict[str, Any], workspace: Path,
+    derived_files: dict[str, tuple[bytes, int]] | None = None,
+) -> dict[str, str]:
+    derived_files = derived_files or {}
     sources: dict[str, tuple[bytes, int]] = {}
     total_bytes = 0
     for item in descriptor["workspace_files"]:
@@ -383,6 +677,16 @@ def _materialize_project_workspace(descriptor: dict[str, Any], workspace: Path) 
             if hashlib.sha256(source_data).hexdigest() != item["sha256"]:
                 raise CliError(f"authorized source digest changed: {relative}")
             sources[relative] = (source_data, source_mode)
+        elif item["mode"] == "baseline":
+            if relative not in derived_files:
+                raise CliError(f"verified derived baseline artifact is unavailable: {relative}")
+            source_data, source_mode = derived_files[relative]
+            if len(source_data) > 8 * 1024 * 1024:
+                raise CliError("derived baseline artifact exceeds the bounded file size")
+            total_bytes += len(source_data)
+            if total_bytes > _MAX_PROJECT_WORKSPACE_BYTES or hashlib.sha256(source_data).hexdigest() != item["sha256"]:
+                raise CliError(f"derived baseline artifact failed its authorized digest or size check: {relative}")
+            sources[relative] = (source_data, source_mode)
         elif _is_public_head_source(relative) or (ROOT / relative).exists() or (ROOT / relative).is_symlink():
             raise CliError(f"empty artifact paths must be new, untracked files absent from the source checkout: {relative}")
     staging = Path(tempfile.mkdtemp(prefix=".brini-workspace-", dir=workspace.parent))
@@ -393,7 +697,7 @@ def _materialize_project_workspace(descriptor: dict[str, Any], workspace: Path) 
             relative = _relative_project_path(item["path"])
             target = staging.joinpath(*PurePosixPath(relative).parts)
             target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            if item["mode"] == "copy":
+            if item["mode"] in {"copy", "baseline"}:
                 source_data, source_mode = sources[relative]
                 flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
                 fd = os.open(target, flags, 0o600)
@@ -404,7 +708,7 @@ def _materialize_project_workspace(descriptor: dict[str, Any], workspace: Path) 
                         view = view[written:]
                 finally:
                     os.close(fd)
-                if hashlib.sha256(_read_safe_project_bytes(relative)).hexdigest() != item["sha256"]:
+                if item["mode"] == "copy" and hashlib.sha256(_read_safe_project_bytes(relative)).hexdigest() != item["sha256"]:
                     raise CliError(f"authorized source changed while being copied: {relative}")
                 if file_sha256(target) != item["sha256"]:
                     raise CliError(f"authorized source changed while being copied: {relative}")
@@ -669,6 +973,9 @@ def command_prepare(args: argparse.Namespace, state_root: Path) -> int:
         raise CliError("requested demand identity must match the descriptor")
     if args.assurance != "assisted" or args.strategy != "direct":
         raise CliError("only explicit Assisted assurance and Direct strategy are supported; Enforced is unavailable")
+    derived_files, baseline_provenance = _load_derived_baseline(
+        descriptor, getattr(args, "baseline_state_root", None),
+    )
     workspace = Path(args.workspace).expanduser()
     if workspace.exists() or workspace.is_symlink():
         raise CliError("workspace path already exists; use a new disposable path")
@@ -690,7 +997,7 @@ def command_prepare(args: argparse.Namespace, state_root: Path) -> int:
         for source in descriptor["context"]["sources"]:
             if source["kind"] == "skill_document":
                 _require_git_tracked(f"skills/{source['path']}")
-        baseline = _materialize_project_workspace(descriptor, workspace)
+        baseline = _materialize_project_workspace(descriptor, workspace, derived_files)
         try:
             _make_package(descriptor, workspace)
         except Exception:
@@ -713,6 +1020,7 @@ def command_prepare(args: argparse.Namespace, state_root: Path) -> int:
         "workspace_baseline": baseline, "workspace_baseline_sha256": canonical_digest(baseline),
         "workspace_modes": _workspace_mode_snapshot(workspace) if descriptor.get("demand_format_version") == "1.0.0" else None,
         "workspace_files": descriptor.get("workspace_files"),
+        "baseline_provenance": baseline_provenance,
         "validation_id": descriptor.get("validation", {}).get("id") if descriptor.get("validation") else "synthetic-negative-quantity-v1",
         "fixture_path": str(fixture) if fixture else None,
         "phase": "prepared", "invocation_count": 0, "metrics": {
@@ -745,16 +1053,35 @@ def _current_context(args: argparse.Namespace, state_root: Path):
     descriptor = _descriptor_for_record(record)
     package, context = _make_package(descriptor, workspace)
     current_snapshot = _workspace_snapshot(workspace)
-    if descriptor.get("demand_format_version") == "1.0.0":
-        declared_workspace_paths = {item["path"] for item in descriptor["workspace_files"]}
-    else:
-        declared_workspace_paths = {
-            item["path"] for item in context.policy["sources"] if item["kind"] == "project"
-        }
+    declared_workspace_paths = (
+        set(record["workspace_baseline"])
+        if descriptor.get("fixture_version") == "1.0.0"
+        else {item["path"] for item in descriptor["workspace_files"]}
+    )
     if set(current_snapshot) != declared_workspace_paths:
-        raise CliError("workspace contains files outside the explicit context and artifact allowlist")
+        raise CliError("workspace contains files outside the explicitly authorized executor workspace")
     if set(current_snapshot) != set(record["workspace_baseline"]):
         raise CliError("workspace file inventory changed; review the exact manifest before any executor action")
+    baseline_reference = descriptor.get("baseline")
+    provenance = record.get("baseline_provenance")
+    if baseline_reference is None:
+        if provenance is not None:
+            raise CliError("run metadata contains an undeclared derived baseline")
+    else:
+        if (not isinstance(provenance, dict)
+                or provenance.get("source_demand_id") != baseline_reference["demand_id"]
+                or provenance.get("source_result_sha256") != baseline_reference["result_sha256"]):
+            raise CliError("run metadata derived-baseline provenance differs from its approved descriptor")
+        provenance_artifacts = {
+            item.get("path"): (item.get("sha256"), item.get("bytes"))
+            for item in provenance.get("artifacts", []) if isinstance(item, dict)
+        }
+        expected_provenance = {
+            item["path"]: (item["sha256"], (workspace / item["path"]).stat().st_size)
+            for item in baseline_reference["artifacts"]
+        }
+        if provenance_artifacts != expected_provenance:
+            raise CliError("run metadata derived-baseline artifact provenance is incomplete or changed")
     adapter = CodexNativeAdapter()
     profile = adapter.inspect()
     native_config = adapter.effective_configuration_snapshot(workspace, profile)
@@ -763,6 +1090,7 @@ def _current_context(args: argparse.Namespace, state_root: Path):
         "descriptor_sha256": record["descriptor_sha256"],
         "validation_id": record["validation_id"],
         "expected_artifacts": descriptor["task"]["expected_artifacts"],
+        "baseline_provenance": record.get("baseline_provenance"),
     }
     payload.update(authorization_scope)
     digest = adapter.authorization_digest(
@@ -1119,6 +1447,17 @@ def command_review(args: argparse.Namespace, state_root: Path, *, input_fn=input
                         review_before[relative] = source_bytes.decode("utf-8", errors="strict").splitlines(keepends=True)
                     except UnicodeError:
                         raise CliError(f"source artifact is not valid UTF-8: {relative}") from None
+                elif item["mode"] == "baseline":
+                    provenance = record.get("baseline_provenance")
+                    if not isinstance(provenance, dict) or not isinstance(provenance.get("source_workspace"), str):
+                        raise CliError("derived baseline provenance is missing from this run")
+                    source_bytes = _read_private_workspace_file(Path(provenance["source_workspace"]), relative)
+                    if hashlib.sha256(source_bytes).hexdigest() != item["sha256"]:
+                        raise CliError(f"derived baseline artifact changed after preparation: {relative}")
+                    try:
+                        review_before[relative] = source_bytes.decode("utf-8", errors="strict").splitlines(keepends=True)
+                    except UnicodeError:
+                        raise CliError(f"derived baseline artifact is not valid UTF-8: {relative}") from None
                 else:
                     review_before[relative] = []
             label = "Authorized project artifact review diff"
@@ -1165,6 +1504,7 @@ def build_parser() -> argparse.ArgumentParser:
     descriptor_source.add_argument("--fixture", type=Path, default=FIXTURE_DESCRIPTOR)
     descriptor_source.add_argument("--descriptor", type=Path, help="repository-contained project demand descriptor")
     prepare.add_argument("--workspace", type=Path, required=True)
+    prepare.add_argument("--baseline-state-root", type=Path, help="prior persistent demand state root for an explicitly declared derived baseline")
     prepare.add_argument("--assurance", choices=["assisted", "enforced"], required=True)
     prepare.add_argument("--strategy", choices=["direct", "focused", "orchestrated"], required=True)
     for action, help_text in (("context", "display exact locally selected package and transfer digest"), ("validate", "show deterministic local validation"), ("resume", "continue only known safe local work"), ("review", "present artifacts for human review")):

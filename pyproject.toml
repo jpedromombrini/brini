@@ -8,6 +8,7 @@ license = "Apache-2.0"
 dependencies = [
   "jsonschema>=4.23,<5",
   "PyYAML>=6.0.2,<7",
+  "packaging>=26,<27",
 ]
 
 [project.scripts]
